@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { getAdminStatus, requireSystemAdmin, requireSystemAdminConsistent } from "@/lib/admin-check";
 import { AdminUserAssignSchema } from "@/lib/validation";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
+import { SIN_NEGOCIO, SIN_NEGOCIO_DB } from "@/lib/sucursales";
 
 // GET /api/admin/users?storeId=xxx  — lista usuarios de una tienda
 // systemAdmin: requiere storeId param; storeAdmin: fuerza su propia storeId
@@ -77,6 +78,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
       storeId,
       storeAdmin: role === "storeAdmin",
       storeWorker: role === "storeWorker",
+      ...SIN_NEGOCIO,
     },
   });
 
@@ -91,6 +93,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
       store_id: storeId,
       store_admin: role === "storeAdmin",
       store_worker: role === "storeWorker",
+      ...SIN_NEGOCIO_DB,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "clerk_id" }

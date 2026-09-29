@@ -183,3 +183,41 @@ describe("POST /api/webhooks/clerk", () => {
     expect(eqMock).toHaveBeenCalledWith("clerk_id", "user_abc");
   });
 });
+
+// BIZ-10 — multi-sucursal (086): el webhook espeja businessAdmin/businessId
+// del publicMetadata en clerk_users. Solo cuenta como businessAdmin si trae
+// su negocio (CHECK de la BD); un rol de tienda queda sin negocio propio.
+describe("POST /api/webhooks/clerk — negocio (BIZ-10)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.CLERK_WEBHOOK_SECRET = CLERK_WEBHOOK_SECRET;
+  });
+
+  async function enviar(public_metadata: Record<string, unknown>) {
+    mockVerify.mockReturnValue({
+      type: "user.updated",
+      data: { id: "user_biz", email_addresses: [{ email_address: "b@x.cl" }], public_metadata },
+    });
+    mockFrom.mockReturnValue({ upsert: mockUpsert.mockResolvedValue({ data: null, error: null }) });
+    const { POST } = await import("@/app/api/webhooks/clerk/route");
+    const res = await POST(new NextRequest("http://localhost/api/webhooks/clerk", {
+      method: "POST",
+      headers: svixHeaders(),
+      body: "{}",
+    }));
+    expect(res.status).toBe(200);
+    return mockUpsert.mock.calls[0][0];
+  }
+
+  it.each([
+    [{ businessAdmin: true, businessId: "neg-1", storeAdmin: true, storeId: "suc-1" }, true, "neg-1"],
+    [{ businessAdmin: true }, false, null],
+    [{ storeAdmin: true, storeId: "suc-1" }, false, null],
+    [{ businessAdmin: false, businessId: null, storeWorker: true, storeId: "suc-1" }, false, null],
+  ])("BIZ-10: metadata %p → business_admin %p, business_id %p", async (meta, admin, negocio) => {
+    const fila = await enviar(meta);
+    expect(fila.business_admin).toBe(admin);
+    expect(fila.business_id).toBe(negocio);
+  });
+});
+

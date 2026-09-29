@@ -4,6 +4,13 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { createServiceClient } from "@/lib/supabase";
 import { withErrorLogging } from "@/lib/audit";
 
+// Multi-sucursal (086): espejo del businessAdmin. Solo cuenta como
+// businessAdmin si además trae su negocio (CHECK de clerk_users).
+function negocioDesdeMetadata(meta: Record<string, unknown> | undefined) {
+  const businessId = typeof meta?.businessId === "string" ? meta.businessId : null;
+  return { business_admin: Boolean(meta?.businessAdmin) && !!businessId, business_id: businessId };
+}
+
 type ClerkWebhookEvent = {
   type: string;
   data: {
@@ -67,6 +74,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
         store_admin: Boolean(meta?.storeAdmin),
         store_worker: Boolean(meta?.storeWorker),
         store_id: (meta?.storeId as string) ?? null,
+        ...negocioDesdeMetadata(meta),
         is_disabled: event.data.banned ?? false,
         updated_at: new Date().toISOString(),
       },
@@ -116,6 +124,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
             store_admin: Boolean(meta?.storeAdmin),
             store_worker: Boolean(meta?.storeWorker),
             store_id: storeId,
+            ...negocioDesdeMetadata(meta),
             is_disabled: cu.banned ?? false,
             updated_at: new Date().toISOString(),
           },

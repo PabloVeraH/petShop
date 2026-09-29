@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createServiceClient } from "@/lib/supabase";
 import { getAdminStatus, requireStoreAdmin, requireSystemAdminConsistent } from "@/lib/admin-check";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
+import { SIN_NEGOCIO, SIN_NEGOCIO_DB } from "@/lib/sucursales";
 
 const PatchUserSchema = z.object({
   role:   z.enum(["storeWorker", "storeAdmin", "systemAdmin"]),
@@ -34,7 +35,7 @@ export const PATCH = withErrorLogging(async (req: NextRequest,
     const supabase = createServiceClient();
     const { data: targetUser } = await supabase
       .from("clerk_users")
-      .select("store_id")
+      .select("store_id, business_admin")
       .eq("clerk_id", clerkId)
       .single();
 
@@ -43,6 +44,11 @@ export const PATCH = withErrorLogging(async (req: NextRequest,
     }
     if (!targetUser || targetUser.store_id !== admin.storeId) {
       return NextResponse.json({ error: "Usuario no pertenece a tu tienda" }, { status: 403 });
+    }
+    // Un businessAdmin opera como storeAdmin de su sucursal activa: un
+    // storeAdmin de esa sucursal no puede cambiarle el rol (solo systemAdmin).
+    if (targetUser.business_admin) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const body = await req.json().catch(() => ({}));
@@ -130,12 +136,13 @@ async function handlePatchUser(
   await client.users.updateUserMetadata(clerkId, {
     publicMetadata:
       role === "systemAdmin"
-        ? { systemAdmin: true, storeAdmin: false, storeWorker: false, storeId: null }
+        ? { systemAdmin: true, storeAdmin: false, storeWorker: false, storeId: null, ...SIN_NEGOCIO }
         : {
             systemAdmin: false,
             storeAdmin: role === "storeAdmin",
             storeWorker: role === "storeWorker",
             storeId: targetStoreId,
+            ...SIN_NEGOCIO,
           },
   });
 
@@ -159,7 +166,7 @@ async function handlePatchUser(
     await client.users.updateUser(clerkId, { firstName, lastName });
   }
 
-  const updates: Record<string, unknown> = { ...flags };
+  const updates: Record<string, unknown> = { ...flags, ...SIN_NEGOCIO_DB };
   if (role !== "systemAdmin") updates.store_id = targetStoreId;
   if (nombre) updates.nombre = nombre.trim();
   if (email && email !== oldUser?.email) updates.email = email;

@@ -52,10 +52,36 @@ Invariantes:
 |------|-----------|--------|
 | 0 | Verificación (§2) y plan | hecho |
 | 1 | Migración `086_sucursales_negocios.sql` (+ backfill de la tienda existente) + tipos + script de verificación | **aplicada y verificada** (2026-09-29) |
-| 2 | Flag `MULTI_SUCURSAL`; `getStoreId()` con sucursal activa (cookie httpOnly validada contra el negocio); `requireBusinessAdmin` + cross-verificación con BD (JWT stale); webhook espeja `businessId`/`businessAdmin`; middleware (rutas y redirect del `businessAdmin`). Con flag apagado: comportamiento idéntico al actual. | pendiente |
+| 2 | Flag `MULTI_SUCURSAL`; sucursal activa; rol `businessAdmin` verificado en BD; webhook espeja `businessId`/`businessAdmin`. Con flag apagado: comportamiento idéntico al actual. | hecho (ver §4.1) |
 | 3 | Endpoints: listar sucursales del negocio, fijar sucursal activa, CRUD de negocios/sucursales y asignación de roles (systemAdmin), licencia por negocio (solo lectura con flag apagado). | pendiente |
 | 4 | Agregación "todas las sucursales" en dashboard/reportes/analytics; selector de sucursal en el sidebar; `queryKey` con sucursal activa; pantallas admin. | pendiente |
 | 5 | Verificación E2E con usuarios de prueba en Clerk dev; alta del despliegue con flag encendido. | pendiente |
+
+### 4.1 Decisión de implementación (Fase 2): sucursal activa en el publicMetadata
+
+`storeBranch.md` proponía una cookie httpOnly leída por `getStoreId()`. Se
+descartó: 41 archivos usan `getAdminStatus()` y 24 rutas `requireStoreAdmin()`
+(síncronos, leen el JWT); con una cookie el `businessAdmin` no pasaría esos
+chequeos sin reescribirlos todos. En su lugar:
+
+- `POST /api/sucursales/activa` valida en **BD** (`clerk_users`, no el JWT)
+  que la sucursal sea del negocio del `businessAdmin` (o que sea
+  `systemAdmin`) y escribe en el `publicMetadata` de Clerk `storeId` (+
+  `storeAdmin: true` para el `businessAdmin`). Espejo inmediato en
+  `clerk_users.store_id`.
+- Resultado: el `businessAdmin` es `storeAdmin` de la sucursal elegida para
+  **todo** el código existente (`getStoreId`, `requireStoreAdmin`,
+  middleware, licencia, RLS) sin cambios.
+- El cliente, tras elegir: `user.reload()` + `getToken({ skipCache: true })`
+  (verificado en los tipos de `@clerk/shared`: "useful if the token claims …
+  depend on data that can be updated (e.g. user fields)"), vacía la caché de
+  TanStack y recarga → no hay datos de la sucursal anterior (riesgo §5.2)
+  sin tocar las `queryKey`.
+- La selección es por usuario (no por pestaña): dos pestañas comparten la
+  sucursal activa. Aceptado.
+- Todas las escrituras de rol no-businessAdmin fijan `businessAdmin: false,
+  businessId: null` (Clerk y BD); un `storeAdmin` no puede cambiar el rol de
+  un `businessAdmin` (SEC-16).
 
 Cada fase cierra con los gates de AGENTS.md §2 (tests backend y frontend de
 funcionamiento y seguridad, §19.1) y un commit.

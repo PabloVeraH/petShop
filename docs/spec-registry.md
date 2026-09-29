@@ -2403,3 +2403,20 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | GR-U-23 | REGRESIÓN (QA 2026-09-27): el POS con /api/productos en 429 muestra "Demasiadas solicitudes…" (no "Sin resultados"), se recupera solo al vencer el Retry-After, y el escaneo muestra el error sin agregar al carrito | SearchProductos | component |
 | GR-U-24 | REGRESIÓN (QA 2026-09-27): en la tarjeta granel del POS el badge lleva solo "N sacos + X kg" y el residuo va en una línea aparte (break-words, title), y la tarjeta tiene min-w-0 (sin scroll horizontal en la grilla); sin residuo no hay línea extra. GR-U-22 actualizado al nuevo diseño | SearchProductos | component |
 | U-219 | `textoResiduoSacos`: "+0,2 saco sin asignar" o vacío; `formatoSacos` conserva el texto combinado para Inventario | granel | unit |
+
+## Multi-sucursal (docs/sucursales/plan_sucursales.md)
+
+| ID | Descripción | Ruta / dónde | Tipo |
+|----|-------------|--------------|------|
+| BIZ-01 | `multiSucursalHabilitado`: solo `MULTI_SUCURSAL=true` lo enciende; claves `SIN_NEGOCIO`/`SIN_NEGOCIO_DB` | lib/sucursales | unit |
+| BIZ-02 | `usuarioNegocio`: rol y negocio desde clerk_users (BD); business_admin sin business_id no cuenta; sin fila/error → null | lib/sucursales | unit |
+| BIZ-03 | POST /api/sucursales/activa con flag apagado → 404 sin tocar Clerk ni BD | POST /api/sucursales/activa | integration |
+| BIZ-04 | businessAdmin elige sucursal de su negocio → 200; publicMetadata {storeId, storeAdmin, businessAdmin, businessId} y espejo en clerk_users | POST /api/sucursales/activa | integration |
+| BIZ-05 | businessAdmin con sucursal de otro negocio o inexistente → 404 genérico sin cambios | POST /api/sucursales/activa | integration |
+| BIZ-06 | systemAdmin elige cualquier sucursal; solo cambia su storeId | POST /api/sucursales/activa | integration |
+| BIZ-07 | 401 sin sesión; 403 worker/deshabilitado/degradado en BD aunque el JWT diga businessAdmin; 400 body inválido o con claves extra | POST /api/sucursales/activa | integration |
+| BIZ-08 | GET /api/sucursales/contexto: flag apagado → {habilitado:false}; businessAdmin ve solo sucursales de su negocio | GET /api/sucursales/contexto | integration |
+| BIZ-09 | contexto: storeId de otro negocio en el JWT (stale) → sin sucursal activa; systemAdmin ve todas; tienda sin lista; 401/403 | GET /api/sucursales/contexto | integration |
+| BIZ-10 | Webhook de Clerk espeja businessAdmin/businessId (solo con negocio) en clerk_users | POST /api/webhooks/clerk | integration |
+| BIZ-11 | Cambio de rol por systemAdmin limpia businessAdmin/businessId en Clerk y clerk_users; I-447/448/450, I-479/482 extendidos con esas claves | PATCH /api/admin/users/[id], POST create | integration |
+| SEC-16 | storeAdmin de la sucursal no puede cambiar el rol de un businessAdmin (403); sí a un worker normal | PATCH /api/admin/users/[id] | integration |

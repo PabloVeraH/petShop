@@ -143,3 +143,11 @@ export const WorkerUpdateSchema = z.object({
   ),
   meta_ventas: z.coerce.number().min(0).optional().nullable(),
 });
+
+// Multi-sucursal: elegir la sucursal activa (docs/sucursales/plan_sucursales.md).
+// Estricto: el negocio y el rol salen de la BD, nunca del body.
+export const SucursalActivaSchema = z
+  .object({ storeId: z.string().uuid("Sucursal inválida") })
+  .strict();
+
+export type SucursalActivaInput = z.infer<typeof SucursalActivaSchema>;

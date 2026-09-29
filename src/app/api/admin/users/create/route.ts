@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { getAdminStatus, requireStoreAdmin, requireSystemAdminConsistent } from "@/lib/admin-check";
 import { AdminUserCreateFullSchema } from "@/lib/validation";
 import { logError, withErrorLogging } from "@/lib/audit";
+import { SIN_NEGOCIO, SIN_NEGOCIO_DB } from "@/lib/sucursales";
 
 type ClerkApiError = {
   errors: { code?: string; longMessage?: string; message?: string }[];
@@ -76,7 +77,7 @@ async function createClerkUser(
 
   if (role === "systemAdmin") {
     await client.users.updateUserMetadata(clerkUser.id, {
-      publicMetadata: { systemAdmin: true },
+      publicMetadata: { systemAdmin: true, ...SIN_NEGOCIO },
     });
 
     const supabase = createServiceClient();
@@ -86,6 +87,7 @@ async function createClerkUser(
         email,
         nombre,
         system_admin: true,
+        ...SIN_NEGOCIO_DB,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "clerk_id" }
@@ -96,6 +98,7 @@ async function createClerkUser(
         storeId,
         storeAdmin: role === "storeAdmin",
         storeWorker: role === "storeWorker",
+        ...SIN_NEGOCIO,
       },
     });
 
@@ -108,6 +111,7 @@ async function createClerkUser(
         rut: rut ?? null,
         meta_ventas: role === "storeWorker" ? (meta_ventas ?? null) : null,
         store_id: storeId,
+        ...SIN_NEGOCIO_DB,
         store_admin: role === "storeAdmin",
         store_worker: role === "storeWorker",
         updated_at: new Date().toISOString(),

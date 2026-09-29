@@ -424,7 +424,7 @@ describe("PATCH /api/admin/users/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(mockUpdateUserMetadata).toHaveBeenCalledWith(TARGET_ID, {
-      publicMetadata: { systemAdmin: false, storeAdmin: true, storeWorker: false, storeId: STORE_ID },
+      publicMetadata: { systemAdmin: false, storeAdmin: true, storeWorker: false, storeId: STORE_ID, businessAdmin: false, businessId: null },
     });
   });
 
@@ -452,7 +452,7 @@ describe("PATCH /api/admin/users/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(mockUpdateUserMetadata).toHaveBeenCalledWith(TARGET_ID, {
-      publicMetadata: { systemAdmin: true, storeAdmin: false, storeWorker: false, storeId: null },
+      publicMetadata: { systemAdmin: true, storeAdmin: false, storeWorker: false, storeId: null, businessAdmin: false, businessId: null },
     });
   });
 
@@ -506,7 +506,7 @@ describe("PATCH /api/admin/users/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(mockUpdateUserMetadata).toHaveBeenCalledWith(TARGET_ID, {
-      publicMetadata: { systemAdmin: false, storeAdmin: true, storeWorker: false, storeId: STORE_ID },
+      publicMetadata: { systemAdmin: false, storeAdmin: true, storeWorker: false, storeId: STORE_ID, businessAdmin: false, businessId: null },
     });
   });
 

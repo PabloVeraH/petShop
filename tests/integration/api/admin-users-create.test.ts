@@ -267,6 +267,9 @@ describe("POST /api/admin/users/create (storeAdmin)", () => {
         storeId: STORE_ID,
         storeAdmin: false,
         storeWorker: true,
+        // Multi-sucursal: un rol de tienda nunca hereda businessAdmin (BIZ-11).
+        businessAdmin: false,
+        businessId: null,
       },
     });
   });
@@ -367,7 +370,7 @@ describe("POST /api/admin/users/create (systemAdmin)", () => {
     const body = await res.json();
     expect(body).toEqual({ ok: true, clerkId: "clerk_por_sysadmin" });
     expect(mockUpdateUserMetadata).toHaveBeenCalledWith("clerk_por_sysadmin", {
-      publicMetadata: { storeId: OTRA_TIENDA, storeAdmin: true, storeWorker: false },
+      publicMetadata: { storeId: OTRA_TIENDA, storeAdmin: true, storeWorker: false, businessAdmin: false, businessId: null },
     });
   });
 
