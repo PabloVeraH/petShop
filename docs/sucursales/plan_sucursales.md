@@ -55,7 +55,7 @@ Invariantes:
 | 2 | Flag `MULTI_SUCURSAL`; sucursal activa; rol `businessAdmin` verificado en BD; webhook espeja `businessId`/`businessAdmin`. Con flag apagado: comportamiento idéntico al actual. | hecho (ver §4.1) |
 | 3 | CRUD de negocios (con su primera sucursal) y sucursales, asignar/quitar businessAdmin (systemAdmin, solo con flag), licencia por negocio (solo lectura con flag apagado), LicenciaCard. | hecho |
 | 4 | Comparación entre sucursales (`/api/sucursales/resumen` + `/sucursales`); selector de sucursal en el sidebar (cambio = refresco de token + caché vacía + recarga, sin tocar `queryKey`); sección "Negocios" en /admin; /admin usa la tienda activa. Los dashboards y reportes existentes siguen por sucursal activa. | hecho |
-| 5 | Runbook `puesta_en_marcha.md` (prueba local, lista E2E por rol, despliegue de las dos versiones); AGENTS.md actualizado (rol businessAdmin, MULTI_SUCURSAL). | runbook hecho; **E2E manual y despliegue pendientes** (requieren Clerk/Vercel) |
+| 5 | Runbook `puesta_en_marcha_sucursales.md` (prueba local, lista E2E por rol, despliegue de las dos versiones); AGENTS.md actualizado (rol businessAdmin, MULTI_SUCURSAL). | runbook hecho; **E2E manual y despliegue pendientes** (requieren Clerk/Vercel) |
 
 ### 4.1 Decisión de implementación (Fase 2): sucursal activa en el publicMetadata
 
