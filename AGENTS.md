@@ -171,10 +171,22 @@ código existente y documentación local (`node_modules/next/dist/docs/`).
 ## 5. Roles y autorización
 
 ```
-systemAdmin  → acceso administrativo global; nunca bloqueado por licencia
-storeAdmin   → /admin (su tienda) + /pos + reportes
-storeWorker  → /pos únicamente
+systemAdmin   → acceso administrativo global; nunca bloqueado por licencia
+businessAdmin → (solo con MULTI_SUCURSAL) sucursales de SU negocio; opera como
+                storeAdmin de su sucursal activa + /sucursales (comparación)
+storeAdmin    → /admin (su tienda) + /pos + reportes
+storeWorker   → /pos únicamente
 ```
+
+**Multi-sucursal** (`docs/sucursales/plan_sucursales.md`): un solo código con
+flag `MULTI_SUCURSAL`. Toda tienda pertenece a un negocio (`stores.business_id`,
+migración 086); la licencia vive en `businesses` y un trigger la copia a
+`stores.license_*`. La sucursal activa del `businessAdmin`/`systemAdmin` se
+escribe en el `publicMetadata` de Clerk (`storeId`, + `storeAdmin` para el
+`businessAdmin`) vía `POST /api/sucursales/activa`, que valida la pertenencia
+contra `clerk_users` (BD, no el JWT). Por eso `getStoreId()`/`requireStoreAdmin`
+no cambian. Toda escritura de rol que no sea de `businessAdmin` debe fijar
+`SIN_NEGOCIO`/`SIN_NEGOCIO_DB` (`src/lib/sucursales.ts`).
 
 ### 5.1 Invariantes de autorización
 
@@ -314,6 +326,9 @@ HUB_SYNC_SECRET           # Bearer token hub
 STORE_ID                  # UUID de esta tienda en el hub
 NEXT_PUBLIC_APP_URL
 CRON_SECRET               # valida crons (Authorization: Bearer $CRON_SECRET)
+MULTI_SUCURSAL            # "true" = versión con sucursales; otro valor/ausente = sin sucursales
+RATE_LIMIT_USER_MAX       # opcional: límite /api por usuario con sesión (default 600 / 5 min)
+RATE_LIMIT_API_MAX        # opcional: límite /api sin sesión, por IP (default 100 / 15 min)
 ```
 
 ### 7.1 Service role
