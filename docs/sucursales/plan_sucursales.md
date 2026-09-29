@@ -51,7 +51,7 @@ Invariantes:
 | Fase | Contenido | Estado |
 |------|-----------|--------|
 | 0 | Verificación (§2) y plan | hecho |
-| 1 | Migración `086_sucursales_negocios.sql` (+ backfill de la tienda existente) + tipos + script de verificación | archivo creado; **aplicar requiere confirmación** |
+| 1 | Migración `086_sucursales_negocios.sql` (+ backfill de la tienda existente) + tipos + script de verificación | **aplicada y verificada** (2026-09-29) |
 | 2 | Flag `MULTI_SUCURSAL`; `getStoreId()` con sucursal activa (cookie httpOnly validada contra el negocio); `requireBusinessAdmin` + cross-verificación con BD (JWT stale); webhook espeja `businessId`/`businessAdmin`; middleware (rutas y redirect del `businessAdmin`). Con flag apagado: comportamiento idéntico al actual. | pendiente |
 | 3 | Endpoints: listar sucursales del negocio, fijar sucursal activa, CRUD de negocios/sucursales y asignación de roles (systemAdmin), licencia por negocio (solo lectura con flag apagado). | pendiente |
 | 4 | Agregación "todas las sucursales" en dashboard/reportes/analytics; selector de sucursal en el sidebar; `queryKey` con sucursal activa; pantallas admin. | pendiente |
@@ -79,4 +79,5 @@ funcionamiento y seguridad, §19.1) y un commit.
 
 | Fecha | Paso | Resultado | Commit |
 |-------|------|-----------|--------|
-| 2026-09-29 | Revisión del plan + decisiones S1–S8 + Fase 0 (B1–B6) | hecho | ver commit |
+| 2026-09-29 | Revisión del plan + decisiones S1–S8 + Fase 0 (B1–B6) | hecho | `71e2e9e` |
+| 2026-09-29 | Fase 1: 086 aplicada con autorización del usuario (MCP con escritura temporal, acotado con `project_ref`; luego vuelto a solo lectura). Pre-chequeo sin objetos previos; `fase1_verificacion.sql` T1–T8 OK; post-chequeo: 1 negocio, 0 tiendas sin negocio, licencia igual, 0 residuos, migración registrada. | **verificado** | ver commit |

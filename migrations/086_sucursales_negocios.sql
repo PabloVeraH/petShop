@@ -3,9 +3,12 @@
 -- (multi-sucursal). Solo esquema + backfill; ningún código de la app lo usa
 -- todavía (Fase 2), y la versión sin sucursales lo ignora.
 --
--- Estado: NO APLICADA. Requiere confirmación explícita del usuario
--- (AGENTS.md §0.1 / §11.2 — wnxrdbnvreofrrmhcybc es el único entorno).
--- Verificación: docs/sucursales/fase1_verificacion.sql (BEGIN … ROLLBACK).
+-- Estado: APLICADA el 2026-09-29 (apply_migration vía MCP, registrada como
+-- 086_sucursales_negocios, con autorización explícita del usuario; mismo
+-- contenido sin BEGIN/COMMIT, que apply_migration aporta). Verificado:
+-- docs/sucursales/fase1_verificacion.sql → T1–T8 OK (BEGIN … ROLLBACK, sin
+-- residuos); la tienda existente quedó con su negocio y la misma licencia;
+-- stores.business_id NOT NULL.
 --
 -- ─── Qué hace ─────────────────────────────────────────────────────────────
 -- 1. businesses: el negocio. Guarda la licencia (S5: licencia por negocio).
