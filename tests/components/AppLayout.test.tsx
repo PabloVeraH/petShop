@@ -51,6 +51,8 @@ jest.mock("next/link", () => ({
 jest.mock("@clerk/nextjs", () => ({
   UserButton:  () => <div data-testid="user-button" />,
   useAuth:     jest.fn(),
+  // SelectorSucursal (multi-sucursal) refresca el usuario tras elegir sucursal.
+  useUser:     () => ({ user: { reload: jest.fn() } }),
 }));
 
 jest.mock("@/components/LicenseProvider", () => ({
@@ -255,6 +257,48 @@ describe("AppLayout — nombre de la tienda (AL-07)", () => {
     const urls = (global.fetch as jest.Mock).mock.calls.map((c) => c[0]);
     expect(urls).toContain("/api/tienda/nombre");
     expect(urls).not.toContain("/api/settings");
+  });
+});
+
+// BIZ-25 — multi-sucursal: "Sucursales" (comparación) y el selector solo
+// aparecen para businessAdmin/systemAdmin con MULTI_SUCURSAL (UX; el servidor
+// responde 403/404 igual, BIZ-21).
+describe("AppLayout — multi-sucursal (BIZ-25)", () => {
+  const { useAuth } = require("@clerk/nextjs");
+
+  function contexto(ctx: Record<string, unknown>) {
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => (url === "/api/sucursales/contexto" ? ctx : url === "/api/tienda/nombre" ? { name: "Neg A" } : []),
+    }));
+  }
+
+  it("BIZ-25: businessAdmin con el flag → 'Sucursales' en el menú y selector de sucursal", async () => {
+    (useAuth as jest.Mock).mockReturnValue({ sessionClaims: { publicMetadata: { storeAdmin: true, businessAdmin: true } } });
+    contexto({
+      habilitado: true,
+      rol: "businessAdmin",
+      sucursalActiva: { id: "s1", nombre: "Centro", businessId: "n1" },
+      sucursales: [{ id: "s1", nombre: "Centro", businessId: "n1", negocio: "Neg A" }],
+    });
+    render(<AppLayout><div /></AppLayout>, { wrapper: makeWrapper() });
+    expect((await screen.findAllByText("Sucursales")).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText("Sucursal").length).toBeGreaterThan(0);
+  });
+
+  it("BIZ-25: flag apagado o rol de tienda → sin 'Sucursales' ni selector", async () => {
+    (useAuth as jest.Mock).mockReturnValue({ sessionClaims: { publicMetadata: buildMeta("storeAdmin") } });
+    for (const ctx of [{ habilitado: false }, { habilitado: true, rol: "tienda", sucursales: [] }]) {
+      contexto(ctx);
+      const { unmount } = render(<AppLayout><div /></AppLayout>, { wrapper: makeWrapper() });
+      await waitFor(() => expect((global.fetch as jest.Mock).mock.calls.some(([u]) => u === "/api/sucursales/contexto")).toBe(true));
+      expect(screen.queryByText("Sucursales")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Sucursal")).not.toBeInTheDocument();
+      unmount();
+      (global.fetch as jest.Mock).mockClear();
+    }
   });
 });
 

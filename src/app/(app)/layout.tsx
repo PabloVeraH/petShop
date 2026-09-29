@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LicenseProvider } from "@/components/LicenseProvider";
 import HoverPrefetchLink from "@/components/ui/HoverPrefetchLink";
 import { fetchJson } from "@/lib/api-client";
+import { SelectorSucursal } from "@/components/sucursales/SelectorSucursal";
+import { useContextoSucursales, gestionaSucursales } from "@/hooks/useContextoSucursales";
 
 const navItems = [
   { href: "/pos", label: "POS", roles: ["storeWorker", "storeAdmin", "systemAdmin"] },
@@ -61,9 +63,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
   const storeName = storeData?.name ?? "PetShop";
 
-  const visibleNav = navItems.filter((item) =>
-    item.roles.some((role) => meta?.[role])
-  );
+  // Multi-sucursal: "Sucursales" (comparación) solo para businessAdmin y
+  // systemAdmin con MULTI_SUCURSAL (UX; el servidor responde 403/404 igual).
+  const { data: ctxSucursales } = useContextoSucursales();
+  const visibleNav = [
+    ...navItems.filter((item) => item.roles.some((role) => meta?.[role])),
+    ...(gestionaSucursales(ctxSucursales) ? [{ href: "/sucursales", label: "Sucursales", roles: [] as string[] }] : []),
+  ];
 
   const sidebar = (
     <aside className="w-56 shrink-0 bg-white border-r border-gray-200 flex flex-col h-full">
@@ -81,6 +87,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           ✕
         </button>
       </div>
+      <SelectorSucursal />
       <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto">
         {visibleNav.map((item) => (
           <HoverPrefetchLink

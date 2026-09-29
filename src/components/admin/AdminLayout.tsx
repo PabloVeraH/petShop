@@ -5,12 +5,14 @@ import { AdminRole } from "@/hooks/useAdminAuth";
 
 interface AdminLayoutProps {
   role: AdminRole;
-  activeSection: "usuarios" | "licencia" | "auditoria" | "ia";
-  onSectionChange: (section: "usuarios" | "licencia" | "auditoria" | "ia") => void;
+  // Multi-sucursal: sección "Negocios" solo con MULTI_SUCURSAL (systemAdmin).
+  mostrarNegocios?: boolean;
+  activeSection: "usuarios" | "licencia" | "auditoria" | "ia" | "negocios";
+  onSectionChange: (section: "usuarios" | "licencia" | "auditoria" | "ia" | "negocios") => void;
   children: React.ReactNode;
 }
 
-export function AdminLayout({ role, activeSection, onSectionChange, children }: AdminLayoutProps) {
+export function AdminLayout({ role, activeSection, onSectionChange, children, mostrarNegocios = false }: AdminLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const isDesktop = typeof window !== "undefined" && window.innerWidth >= 1024;
@@ -42,6 +44,16 @@ export function AdminLayout({ role, activeSection, onSectionChange, children }: 
             onClick={() => onSectionChange("usuarios")}
             collapsed={!sidebarOpen}
           />
+
+          {mostrarNegocios && (
+            <NavItem
+              icon="🏢"
+              label="Negocios"
+              isActive={activeSection === "negocios"}
+              onClick={() => onSectionChange("negocios")}
+              collapsed={!sidebarOpen}
+            />
+          )}
 
           {/* Licencia */}
           <NavItem

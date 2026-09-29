@@ -2429,3 +2429,8 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | BIZ-18 | Asignar businessAdmin (Clerk + clerk_users, storeAdmin de la primera sucursal); systemAdmin/negocio sin sucursales 409; usuario inexistente 404; quitar deja sin rol; otro negocio 404 | …/admins, …/admins/[clerkId] | integration |
 | BIZ-19 | /api/admin/license: licencia del negocio de la tienda activa; PATCH con flag edita businesses (no stores); sin flag 409 solo lectura; no systemAdmin 403 | /api/admin/license | integration |
 | BIZ-20 | LicenciaCard: editable false → solo lectura sin Guardar; editable → PATCH y error de la API visible | LicenciaCard | component |
+| BIZ-21 | GET /api/sucursales/resumen: sucursales del negocio (BD) con ventas/total/ticket y totales; filtra anuladas; ?negocio ignorado para businessAdmin; paginado de 1000; systemAdmin por ?negocio o sucursal activa; 404/401/403/400 | GET /api/sucursales/resumen | integration |
+| BIZ-22 | SelectorSucursal: oculto sin flag o a roles de tienda; cambiar → POST activa, user.reload, getToken({skipCache}), queryClient.clear y recarga; error visible sin recargar; systemAdmin agrupado por negocio | SelectorSucursal | component |
+| BIZ-23 | ComparacionSucursales: filas por sucursal con % y total del negocio; cambio de período; error visible; negocio sin sucursales | ComparacionSucursales | component |
+| BIZ-24 | NegociosCard: crear negocio, agregar sucursal, asignar/quitar admin y licencia llaman a su endpoint con el body correcto; errores visibles | NegociosCard | component |
+| BIZ-25 | /sucursales y menú "Sucursales" + selector solo para businessAdmin/systemAdmin con el flag | SucursalesPage, AppLayout | component |

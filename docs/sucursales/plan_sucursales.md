@@ -54,7 +54,7 @@ Invariantes:
 | 1 | Migración `086_sucursales_negocios.sql` (+ backfill de la tienda existente) + tipos + script de verificación | **aplicada y verificada** (2026-09-29) |
 | 2 | Flag `MULTI_SUCURSAL`; sucursal activa; rol `businessAdmin` verificado en BD; webhook espeja `businessId`/`businessAdmin`. Con flag apagado: comportamiento idéntico al actual. | hecho (ver §4.1) |
 | 3 | CRUD de negocios (con su primera sucursal) y sucursales, asignar/quitar businessAdmin (systemAdmin, solo con flag), licencia por negocio (solo lectura con flag apagado), LicenciaCard. | hecho |
-| 4 | Agregación "todas las sucursales" en dashboard/reportes/analytics; selector de sucursal en el sidebar; `queryKey` con sucursal activa; pantallas admin. | pendiente |
+| 4 | Comparación entre sucursales (`/api/sucursales/resumen` + `/sucursales`); selector de sucursal en el sidebar (cambio = refresco de token + caché vacía + recarga, sin tocar `queryKey`); sección "Negocios" en /admin; /admin usa la tienda activa. Los dashboards y reportes existentes siguen por sucursal activa. | hecho |
 | 5 | Verificación E2E con usuarios de prueba en Clerk dev; alta del despliegue con flag encendido. | pendiente |
 
 ### 4.1 Decisión de implementación (Fase 2): sucursal activa en el publicMetadata

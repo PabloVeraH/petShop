@@ -10,6 +10,8 @@ import { UsuariosCard } from "@/components/admin/UsuariosCard";
 import { LicenciaCard } from "@/components/admin/LicenciaCard";
 import { AuditoriaCard } from "@/components/admin/AuditoriaCard";
 import { IAConfigSection } from "@/components/admin/IAConfigSection";
+import { NegociosCard } from "@/components/admin/NegociosCard";
+import { useContextoSucursales } from "@/hooks/useContextoSucursales";
 
 type AdminRole = "systemAdmin" | "storeAdmin" | "storeWorker" | null;
 
@@ -31,7 +33,9 @@ type Store = {
 export default function AdminPage() {
   const router = useRouter();
   const { userId, sessionClaims } = useAuth();
-  const [activeSection, setActiveSection] = useState<"usuarios" | "licencia" | "auditoria" | "ia">("usuarios");
+  const [activeSection, setActiveSection] = useState<"usuarios" | "licencia" | "auditoria" | "ia" | "negocios">("usuarios");
+  const { data: ctxSucursales } = useContextoSucursales();
+  const multiSucursal = !!ctxSucursales?.habilitado;
   const [role, setRole] = useState<AdminRole>(null);
 
   // Determine role
@@ -82,8 +86,10 @@ export default function AdminPage() {
     return null;
   }
 
-  // Get the first store (single store project)
-  const store = stores?.[0];
+  // Tienda activa del systemAdmin (con multi-sucursal la elige en el
+  // selector); si no tiene, la primera (comportamiento anterior).
+  const storeIdActivo = (sessionClaims?.publicMetadata as Record<string, unknown> | undefined)?.storeId;
+  const store = stores?.find((s) => s.id === storeIdActivo) ?? stores?.[0];
 
   if (!store) {
     return (
@@ -98,12 +104,20 @@ export default function AdminPage() {
       role={role}
       activeSection={activeSection}
       onSectionChange={setActiveSection}
+      mostrarNegocios={multiSucursal}
     >
       <ClerkDevWarning />
       {activeSection === "usuarios" && (
         <div>
           <h1 className="text-3xl font-bold text-[#1a5f3f] mb-6">Gestión de Usuarios</h1>
           <UsuariosCard store={store} role={role} />
+        </div>
+      )}
+
+      {activeSection === "negocios" && role === "systemAdmin" && multiSucursal && (
+        <div>
+          <h1 className="text-3xl font-bold text-[#1a5f3f] mb-6">Negocios y Sucursales</h1>
+          <NegociosCard />
         </div>
       )}
 
