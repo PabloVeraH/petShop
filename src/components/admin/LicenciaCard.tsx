@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ModalOverlay } from "@/components/ui/modal-overlay";
 import { parseDateOnlyLocal } from "@/lib/dates";
+import { fetchJson } from "@/lib/api-client";
 
 interface LicenseConfig {
   license_start_date: string | null;
@@ -21,6 +22,10 @@ interface LicenseStatus {
 interface LicenseData {
   config: LicenseConfig;
   status: LicenseStatus;
+  // Multi-sucursal (086): la licencia es del negocio. Sin MULTI_SUCURSAL la
+  // API la deja en solo lectura (editable: false; el PATCH responde 409).
+  negocio?: { id: string; nombre: string };
+  editable?: boolean;
 }
 
 interface User {
@@ -49,11 +54,11 @@ export function LicenciaCard() {
 
   const updateMutation = useMutation({
     mutationFn: (data: Partial<LicenseConfig>) =>
-      fetch("/api/admin/license", {
+      fetchJson("/api/admin/license", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
-      }).then((r) => r.json()),
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["license-config"] });
     },
@@ -119,6 +124,8 @@ export function LicenciaCard() {
   if (licenseLoading) {
     return <p className="text-[#666]">Cargando...</p>;
   }
+  // Sin el campo (API anterior) se asume editable, como antes.
+  const editable = licenseData?.editable !== false;
 
   return (
     <div className="space-y-8">
@@ -128,9 +135,21 @@ export function LicenciaCard() {
         <div className="mb-4">
           <span className="text-sm text-gray-500">Estado: </span>
           <span className={`text-sm font-medium ${getStateColor()}`}>{getStateLabel()}</span>
+          {licenseData?.negocio && (
+            <p className="text-xs text-gray-500 mt-1">
+              Licencia del negocio {licenseData.negocio.nombre} (cubre todas sus sucursales).
+            </p>
+          )}
         </div>
 
+        {!editable && (
+          <p role="status" className="mb-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+            La licencia se administra desde la versión con sucursales. Aquí es solo de lectura.
+          </p>
+        )}
+
         <form onSubmit={handleSaveConfig} className="space-y-4">
+          <fieldset disabled={!editable} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Fecha de inicio</label>
@@ -170,13 +189,19 @@ export function LicenciaCard() {
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={updateMutation.isPending}
-            className="bg-[#1a5f3f] text-white px-4 py-2 rounded-md hover:bg-[#154a32] disabled:opacity-50"
-          >
-            {updateMutation.isPending ? "Guardando..." : "Guardar"}
-          </button>
+          {editable && (
+            <button
+              type="submit"
+              disabled={updateMutation.isPending}
+              className="bg-[#1a5f3f] text-white px-4 py-2 rounded-md hover:bg-[#154a32] disabled:opacity-50"
+            >
+              {updateMutation.isPending ? "Guardando..." : "Guardar"}
+            </button>
+          )}
+          </fieldset>
+          {updateMutation.error && (
+            <p role="alert" className="text-sm text-red-600">{updateMutation.error.message}</p>
+          )}
         </form>
       </div>
 

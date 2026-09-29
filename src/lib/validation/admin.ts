@@ -151,3 +151,40 @@ export const SucursalActivaSchema = z
   .strict();
 
 export type SucursalActivaInput = z.infer<typeof SucursalActivaSchema>;
+
+// Multi-sucursal, Fase 3 — administración de negocios (solo systemAdmin).
+// Estrictos: nada de store_id/business_id/roles desde el body.
+const FECHA_LICENCIA = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (YYYY-MM-DD)");
+const NOMBRE_NEGOCIO = z.string().trim().min(2, "El nombre debe tener al menos 2 caracteres").max(100, "Máximo 100 caracteres");
+const fechasEnOrden = (d: { license_start_date?: string | null; license_end_date?: string | null }) =>
+  !d.license_start_date || !d.license_end_date || d.license_start_date <= d.license_end_date;
+const MENSAJE_FECHAS = { message: "El inicio de la licencia debe ser anterior o igual al fin", path: ["license_end_date"] };
+
+export const NegocioCreateSchema = z
+  .object({
+    nombre: NOMBRE_NEGOCIO,
+    // Nombre de la primera sucursal: un negocio nace con al menos una.
+    sucursal: NOMBRE_NEGOCIO,
+    license_start_date: FECHA_LICENCIA.nullable().optional(),
+    license_end_date: FECHA_LICENCIA.nullable().optional(),
+    license_warning_days: z.number().int().min(1).max(90).optional(),
+  })
+  .strict()
+  .refine(fechasEnOrden, MENSAJE_FECHAS);
+
+export const NegocioUpdateSchema = z
+  .object({
+    nombre: NOMBRE_NEGOCIO.optional(),
+    license_start_date: FECHA_LICENCIA.nullable().optional(),
+    license_end_date: FECHA_LICENCIA.nullable().optional(),
+    license_warning_days: z.number().int().min(1).max(90).optional(),
+  })
+  .strict()
+  .refine((d) => Object.keys(d).length > 0, { message: "Nada que actualizar" })
+  .refine(fechasEnOrden, MENSAJE_FECHAS);
+
+export const SucursalCreateSchema = z.object({ nombre: NOMBRE_NEGOCIO }).strict();
+
+export const BusinessAdminAsignarSchema = z
+  .object({ email: z.string().trim().email("Correo electrónico inválido") })
+  .strict();

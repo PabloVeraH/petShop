@@ -2420,3 +2420,12 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | BIZ-10 | Webhook de Clerk espeja businessAdmin/businessId (solo con negocio) en clerk_users | POST /api/webhooks/clerk | integration |
 | BIZ-11 | Cambio de rol por systemAdmin limpia businessAdmin/businessId en Clerk y clerk_users; I-447/448/450, I-479/482 extendidos con esas claves | PATCH /api/admin/users/[id], POST create | integration |
 | SEC-16 | storeAdmin de la sucursal no puede cambiar el rol de un businessAdmin (403); sí a un worker normal | PATCH /api/admin/users/[id] | integration |
+| BIZ-12 | /api/admin/negocios/**: flag apagado → 404 sin BD; sin sesión 401; storeAdmin/businessAdmin 403; systemAdmin del JWT degradado en BD 403 | /api/admin/negocios/** | integration |
+| BIZ-13 | GET /api/admin/negocios: negocios con sus sucursales y businessAdmins | GET /api/admin/negocios | integration |
+| BIZ-14 | POST /api/admin/negocios crea negocio + primera sucursal (business_id del nuevo); si la sucursal falla se borra el negocio | POST /api/admin/negocios | integration |
+| BIZ-15 | Validación estricta de negocio (sin sucursal, nombre corto, claves extra, fechas invertidas, PATCH vacío) → 400 | /api/admin/negocios | integration |
+| BIZ-16 | PATCH /api/admin/negocios/[id]: nombre y licencia; inexistente o id inválido → 404 | PATCH /api/admin/negocios/[id] | integration |
+| BIZ-17 | POST /api/admin/negocios/[id]/sucursales: business_id del path; negocio inexistente 404; body con business_id 400 | POST …/sucursales | integration |
+| BIZ-18 | Asignar businessAdmin (Clerk + clerk_users, storeAdmin de la primera sucursal); systemAdmin/negocio sin sucursales 409; usuario inexistente 404; quitar deja sin rol; otro negocio 404 | …/admins, …/admins/[clerkId] | integration |
+| BIZ-19 | /api/admin/license: licencia del negocio de la tienda activa; PATCH con flag edita businesses (no stores); sin flag 409 solo lectura; no systemAdmin 403 | /api/admin/license | integration |
+| BIZ-20 | LicenciaCard: editable false → solo lectura sin Guardar; editable → PATCH y error de la API visible | LicenciaCard | component |

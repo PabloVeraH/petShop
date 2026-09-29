@@ -10,7 +10,7 @@
  * C-64  Estado "Sin configurar" sin fecha de término
  */
 import "@testing-library/jest-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 
@@ -110,3 +110,48 @@ describe("LicenciaCard — fechas y período de licencia", () => {
     }, { timeout: 3000 });
   });
 });
+
+// BIZ-20 — multi-sucursal (086): la licencia es del negocio. Sin
+// MULTI_SUCURSAL la API la marca editable: false (el PATCH responde 409): la
+// tarjeta la muestra en solo lectura. El control real es el servidor (BIZ-19).
+describe("LicenciaCard — licencia por negocio (BIZ-20)", () => {
+  function montar(extra: Record<string, unknown>, patch?: { status: number; body: unknown }) {
+    const fetchMock = jest.fn((url: string, init?: RequestInit) => {
+      if (url.includes("/api/admin/license/users")) return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
+      if (init?.method === "PATCH" && patch) {
+        return Promise.resolve({ ok: patch.status < 400, status: patch.status, headers: new Headers(), json: () => Promise.resolve(patch.body) });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({
+          config: { license_start_date: null, license_end_date: "2027-01-01", license_warning_days: 7 },
+          status: { isAutoBlocked: false, isInWarningPeriod: false, daysUntilExpiry: 90, licenseEndDate: "2027-01-01" },
+          ...extra,
+        }),
+      });
+    });
+    (global as Record<string, unknown>).fetch = fetchMock as unknown as typeof fetch;
+    render(<LicenciaCard />, { wrapper: makeWrapper() });
+    return fetchMock;
+  }
+
+  it("BIZ-20: editable false → aviso de solo lectura, campos deshabilitados y sin botón Guardar", async () => {
+    montar({ editable: false, negocio: { id: "n1", nombre: "Neg A" } });
+    expect(await screen.findByText(/se administra desde la versión con sucursales/)).toBeInTheDocument();
+    expect(screen.getByText(/Licencia del negocio Neg A/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue("2027-01-01")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+  });
+
+  it("BIZ-20: editable → guarda con PATCH y un error de la API se muestra (no se silencia)", async () => {
+    const fetchMock = montar({ editable: true }, { status: 409, body: { error: "La licencia se administra desde la versión con sucursales" } });
+    const guardar = await screen.findByRole("button", { name: "Guardar" });
+    expect(screen.getByDisplayValue("2027-01-01")).not.toBeDisabled();
+    fireEvent.click(guardar);
+    expect(await screen.findByRole("alert")).toHaveTextContent("La licencia se administra desde la versión con sucursales");
+    const patch = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");
+    expect(patch?.[0]).toBe("/api/admin/license");
+  });
+});
+
