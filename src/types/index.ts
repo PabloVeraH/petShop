@@ -377,3 +377,15 @@ export interface CanalLiquidacionRow {
 // canal_config.menu_estado (migración 083): último estado del catálogo en la
 // plataforma; NULL = nunca publicado.
 export type CanalMenuEstado = "enviado" | "aprobado" | "rechazado";
+
+// Multi-sucursal (migración 086, docs/sucursales/plan_sucursales.md). La
+// licencia vive en el negocio y se copia a stores.license_* (I2).
+export interface Business {
+  id: string;
+  name: string;
+  license_start_date: string | null;
+  license_end_date: string | null;
+  license_warning_days: number;
+  created_at: string;
+  updated_at: string;
+}

@@ -1,5 +1,10 @@
 # Multi-sucursal (`businessAdmin`) — estudio y plan
 
+> **2026-09-29: reemplazado por `docs/sucursales/plan_sucursales.md`.** Las
+> decisiones cambiaron (identidad en BD en vez de Clerk Organizations, un
+> código con flag para las dos versiones, licencia por negocio). Este
+> documento se conserva como estudio histórico del estado del código.
+
 Fecha del estudio: 2026-09-21. Autor: análisis asistido (Claude Code) a pedido
 de Pablo. Este documento es un **plan de diseño**, no código: nada de lo
 descrito aquí se implementó todavía.
