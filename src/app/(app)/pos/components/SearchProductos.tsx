@@ -14,6 +14,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { estadoSacos, formatoSacos, textoResiduoSacos, etiquetaSaco, gramosDesdeValor } from "@/lib/granel";
 import { useReintentoTrasLimite } from "@/hooks/useReintentoTrasLimite";
 import { useValorConEspera } from "@/hooks/useValorConEspera";
+import { urlMiniatura } from "@/lib/imagenes";
+
+// La miniatura se ve de 56 px (w-14); el doble para pantallas de alta densidad.
+const ANCHO_MINIATURA_PX = 112;
 
 export default function SearchProductos() {
   const [search, setSearch] = useState("");
@@ -34,8 +38,10 @@ export default function SearchProductos() {
   const [mermaSacoId, setMermaSacoId] = useState("");
   const [otroSacoProductoId, setOtroSacoProductoId] = useState<string | null>(null);
   const [nombreNuevoSaco, setNombreNuevoSaco] = useState("");
-  // Miniaturas con error de carga (URL rota en R2) — cae al placeholder en vez
-  // de mostrar el ícono de imagen quebrada del navegador.
+  // La foto se pide achicada a Cloudflare (urlMiniatura). Si eso falla se usa
+  // la foto original; si también falla (URL rota en R2), el placeholder en vez
+  // del ícono de imagen quebrada del navegador.
+  const [miniaturaFallidaIds, setMiniaturaFallidaIds] = useState<Set<string>>(new Set());
   const [imgErrorIds, setImgErrorIds] = useState<Set<string>>(new Set());
   const stockWarningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scanErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -443,11 +449,17 @@ export default function SearchProductos() {
                   {prod.imagen_url && !imgErrorIds.has(prod.id) ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={prod.imagen_url}
+                      src={
+                        miniaturaFallidaIds.has(prod.id)
+                          ? prod.imagen_url
+                          : urlMiniatura(prod.imagen_url, ANCHO_MINIATURA_PX)
+                      }
                       alt={prod.nombre}
                       className="w-14 h-14 rounded object-cover border border-gray-100 shrink-0"
                       onError={() =>
-                        setImgErrorIds((prev) => new Set(prev).add(prod.id))
+                        miniaturaFallidaIds.has(prod.id)
+                          ? setImgErrorIds((prev) => new Set(prev).add(prod.id))
+                          : setMiniaturaFallidaIds((prev) => new Set(prev).add(prod.id))
                       }
                     />
                   ) : (

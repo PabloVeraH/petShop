@@ -211,10 +211,36 @@ describe("SearchProductos", () => {
       expect(screen.getByText("Alimento Gato Whiskas 1kg")).toBeInTheDocument()
     );
 
+    // Se pide la versión achicada a Cloudflare, no la foto completa.
     const img = screen.getByRole("img", { name: "Alimento Gato Whiskas 1kg" });
     expect(img).toHaveAttribute(
       "src",
-      "https://demo.ammapet.cl/productos/store-1/p8/foto.webp"
+      "https://demo.ammapet.cl/cdn-cgi/image/width=112,format=auto/productos/store-1/p8/foto.webp"
+    );
+  });
+
+  // C-124: si la miniatura de Cloudflare falla (zona sin transformaciones o
+  // cuota agotada) se muestra la foto original, no el placeholder.
+  it("C-124: error de la miniatura cae a la foto original", async () => {
+    mockGetProductos.mockResolvedValue([
+      prod({
+        id: "p11",
+        nombre: "Sin Transformaciones",
+        precio: 4000,
+        imagen_url: "https://demo.ammapet.cl/productos/store-1/p11/foto.webp",
+      }),
+    ]);
+    render(<SearchProductos />, { wrapper: makeWrapper() });
+
+    const img = await screen.findByRole("img", { name: "Sin Transformaciones" });
+    expect(img.getAttribute("src")).toContain("/cdn-cgi/image/");
+    fireEvent.error(img);
+
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Sin Transformaciones" })).toHaveAttribute(
+        "src",
+        "https://demo.ammapet.cl/productos/store-1/p11/foto.webp"
+      )
     );
   });
 
@@ -245,8 +271,12 @@ describe("SearchProductos", () => {
     ]);
     render(<SearchProductos />, { wrapper: makeWrapper() });
 
-    const img = await screen.findByRole("img", { name: "Foto Rota" });
-    fireEvent.error(img);
+    // Falla la miniatura y luego la foto original.
+    fireEvent.error(await screen.findByRole("img", { name: "Foto Rota" }));
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Foto Rota" }).getAttribute("src")).not.toContain("/cdn-cgi/")
+    );
+    fireEvent.error(screen.getByRole("img", { name: "Foto Rota" }));
 
     await waitFor(() => expect(screen.queryByRole("img")).not.toBeInTheDocument());
   });

@@ -130,9 +130,10 @@ Foto de producto (docs/product-images.md) visible en el buscador del POS, no en 
 
 | ID | Requisito | Componente | Tipo |
 |----|-----------|------------|------|
-| C-65 | producto con imagen_url renderiza la miniatura con src y alt correctos | SearchProductos | component |
+| C-65 | producto con imagen_url renderiza la miniatura (URL achicada por Cloudflare, `urlMiniatura`) con src y alt correctos | SearchProductos | component |
 | C-66 | producto sin imagen_url NO renderiza `<img>` — muestra el placeholder | SearchProductos | component |
-| C-67 | error al cargar la miniatura (URL rota en R2) reemplaza el `<img>` por el placeholder | SearchProductos | component |
+| C-67 | error al cargar la miniatura y luego la foto original (URL rota en R2) reemplaza el `<img>` por el placeholder | SearchProductos | component |
+| C-124 | error de la miniatura de Cloudflare (zona sin transformaciones o cuota agotada) cae a la foto original | SearchProductos | component |
 
 ## Notas de Crédito (I-100 a I-115)
 
@@ -2752,6 +2753,7 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | C-122 | Inventario: un producto con stock 0 muestra "Sin stock" en Estado (antes "Bajo stock"), con prioridad sobre "Vencido" | InventoryPage | component |
 | C-123 | REGRESIÓN (mascotaspetshop, registro 2026-11-26): la espera de los buscadores (POS e inventario) es 500 ms; letras separadas por 300 ms buscan una sola vez con el texto final (con 250 ms buscaba casi cada letra) | SearchProductos | component |
 | U-276 | El primer 429 de cada ventana queda en error_logs (usuario o IP, ruta, conteo, límite); los siguientes no; un insert fallido no cambia el 429 | rateLimit | unit |
+| U-277 | urlMiniatura arma la URL de Cloudflare Image Transformations (width, format=auto); URL inválida, http o ya transformada queda igual | src/lib/imagenes.ts | unit |
 | NOT-SQL-01…02 | Migración 094: ventas.notas varchar(255) nullable; el UPDATE de la ruta la guarda | migración 094 | sql |
 | U-258 | Pago mixto: un medio de pago no se repite (dos en efectivo o dos con débito se rechazan) | validarPagos | unit |
 | SEL-12 | SelectorPagos: un medio elegido en una fila queda deshabilitado en las demás, en ambos sentidos | SelectorPagos | component |
