@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { formatDateOnlyEsCL, hoyNegocioISO } from "@/lib/dates";
 import { useUser } from "@clerk/nextjs";
 import { ChevronDown, Loader2 } from "lucide-react";
@@ -388,6 +388,7 @@ export default function ReportesTab() {
   const [fecha, setFecha] = useState("");
   // Opciones de "Días": se abren al pasar el mouse o al tocar el botón (tablet).
   const [menuDias, setMenuDias] = useState(false);
+  const fechaRef = useRef<HTMLInputElement>(null);
   const [canal, setCanal] = useState("");
   const [vendedor, setVendedor] = useState("");
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
@@ -536,7 +537,14 @@ export default function ReportesTab() {
                   {PERIODOS.map((p) => (
                     <button
                       key={p.value}
-                      onClick={() => { if (p.value !== periodo) setLoading(true); setPeriodo(p.value); setMenuDias(false); }}
+                      onClick={() => {
+                        if (p.value !== periodo) setLoading(true);
+                        setPeriodo(p.value);
+                        setMenuDias(false);
+                        // Vaciar el calendario: si no, volver a elegir el mismo
+                        // día no es un cambio para el navegador y no se pide.
+                        if (fechaRef.current) fechaRef.current.value = "";
+                      }}
                       className={`px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors ${periodo === p.value ? BOTON_ACTIVO : BOTON_INACTIVO}`}
                     >
                       {p.label}
@@ -553,6 +561,7 @@ export default function ReportesTab() {
             >
               {periodo === "fecha" ? `Fecha: ${formatDateOnlyEsCL(fecha)}` : "Fecha"}
               <input
+                ref={fechaRef}
                 type="date"
                 aria-label="Día del reporte"
                 defaultValue={fecha}

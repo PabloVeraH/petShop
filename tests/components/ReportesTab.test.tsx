@@ -1,5 +1,5 @@
 /**
- * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11, RFD-C-01 a RFD-C-06 y RMP-C-01 a RMP-C-03: ReportesTab — renderizado, PieChart, tooltip y export CSV
+ * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11, RFD-C-01 a RFD-C-07 y RMP-C-01 a RMP-C-03: ReportesTab — renderizado, PieChart, tooltip y export CSV
  * @jest-environment jsdom
  */
 import "@testing-library/jest-dom";
@@ -603,6 +603,19 @@ describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
     expect(reportes()).toHaveLength(1);
     expect(etiquetaFecha()).toHaveTextContent(/^Fecha$/);
     expect(etiquetaFecha()).not.toHaveClass("bg-green-600");
+  });
+
+  it("RFD-C-07 (REGRESIÓN): después de elegir en 'Días', volver a elegir el mismo día en 'Fecha' lo pide de nuevo", async () => {
+    const input = await abrirCalendario();
+    fireEvent.change(input, { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05"));
+    fireEvent.click(screen.getByText("30 días"));
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?periodo=30"));
+    expect(input).toHaveValue("");
+
+    fireEvent.change(input, { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05"));
+    expect(etiquetaFecha()).toHaveTextContent("Fecha: 05-04-2026");
   });
 
   it("RFD-C-06: tocar 'Días' abre y cierra sus opciones (tablet); elegir una o salir del menú lo cierra", async () => {
