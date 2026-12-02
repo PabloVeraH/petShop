@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { hoyNegocioISO } from "@/lib/dates";
+import { useState, useEffect } from "react";
+import { formatDateOnlyEsCL, hoyNegocioISO } from "@/lib/dates";
 import { useUser } from "@clerk/nextjs";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import MontoBoleta from "./MontoBoleta";
 
 interface ReportsData {
@@ -76,12 +76,8 @@ function fmt(n: number) {
   return `$${Math.round(n).toLocaleString("es-CL")}`;
 }
 
-// Al tocar "Fecha" se abre el calendario del navegador; donde no exista
-// showPicker queda el campo a la vista con el foco.
-function abrirCalendario(input: HTMLInputElement | null) {
-  input?.focus();
-  try { input?.showPicker?.(); } catch { /* sin soporte o sin gesto del usuario */ }
-}
+const BOTON_ACTIVO = "bg-green-600 text-white";
+const BOTON_INACTIVO = "bg-white text-gray-600 hover:bg-gray-50";
 
 // Hoy o un día elegido: la predicción no aplica.
 const unDia = (d: ReportsData) => d.periodo === "hoy" || !!d.fecha;
@@ -390,8 +386,8 @@ export default function ReportesTab() {
   // "fecha" = un día elegido en el calendario (en `fecha`).
   const [periodo, setPeriodo] = useState("30");
   const [fecha, setFecha] = useState("");
-  const [mostrarFecha, setMostrarFecha] = useState(false);
-  const fechaRef = useRef<HTMLInputElement>(null);
+  // Opciones de "Días": se abren al pasar el mouse o al tocar el botón (tablet).
+  const [menuDias, setMenuDias] = useState(false);
   const [canal, setCanal] = useState("");
   const [vendedor, setVendedor] = useState("");
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
@@ -433,10 +429,6 @@ export default function ReportesTab() {
       });
     return () => { vigente = false; };
   }, [periodo, fecha, canal, vendedor]);
-
-  useEffect(() => {
-    if (mostrarFecha) abrirCalendario(fechaRef.current);
-  }, [mostrarFecha]);
 
   const hoy = hoyNegocioISO();
   const primeraVenta = data?.primeraVenta ?? undefined;
@@ -523,46 +515,55 @@ export default function ReportesTab() {
               ))}
             </select>
           )}
-          <div className="flex border border-gray-200 rounded-md overflow-hidden">
-            {PERIODOS.map((p) => (
-              <button
-                key={p.value}
-                onClick={() => { if (p.value !== periodo) setLoading(true); setPeriodo(p.value); setMostrarFecha(false); }}
-                className={`px-3 py-1.5 text-sm font-medium transition-colors ${
-                  periodo === p.value
-                    ? "bg-green-600 text-white"
-                    : "bg-white text-gray-600 hover:bg-gray-50"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-            <button
-              onClick={() => {
-                if (mostrarFecha) abrirCalendario(fechaRef.current);
-                else setMostrarFecha(true);
-              }}
-              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
-                periodo === "fecha"
-                  ? "bg-green-600 text-white"
-                  : "bg-white text-gray-600 hover:bg-gray-50"
-              }`}
+          {/* Período: "Días" agrupa Hoy/7/30/90 y "Fecha" muestra el día
+              elegido en el mismo botón, así el ancho no cambia al filtrar. */}
+          <div className="flex border border-gray-200 rounded-md">
+            <div
+              className="relative group"
+              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenuDias(false); }}
             >
-              Fecha
-            </button>
+              <button
+                aria-haspopup="true"
+                aria-expanded={menuDias}
+                onClick={() => setMenuDias((v) => !v)}
+                className={`flex items-center gap-1 px-3 py-1.5 text-sm font-medium rounded-l-md transition-colors ${periodo !== "fecha" ? BOTON_ACTIVO : BOTON_INACTIVO}`}
+              >
+                {periodo === "fecha" ? "Días" : `Días: ${PERIODOS.find((p) => p.value === periodo)?.label}`}
+                <ChevronDown aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <div className={`${menuDias ? "flex" : "hidden group-hover:flex"} absolute left-0 top-full z-20 pt-1`}>
+                <div className="flex border border-gray-200 rounded-md overflow-hidden bg-white shadow-lg">
+                  {PERIODOS.map((p) => (
+                    <button
+                      key={p.value}
+                      onClick={() => { if (p.value !== periodo) setLoading(true); setPeriodo(p.value); setMenuDias(false); }}
+                      className={`px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors ${periodo === p.value ? BOTON_ACTIVO : BOTON_INACTIVO}`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            {/* El campo de fecha va invisible sobre el botón: al tocarlo se abre
+                el calendario del navegador (showPicker; en celular y tablet,
+                el selector del sistema). */}
+            <label
+              className={`relative flex items-center border-l border-gray-200 px-3 py-1.5 text-sm font-medium rounded-r-md cursor-pointer transition-colors focus-within:ring-2 focus-within:ring-green-500 ${periodo === "fecha" ? BOTON_ACTIVO : BOTON_INACTIVO}`}
+            >
+              {periodo === "fecha" ? `Fecha: ${formatDateOnlyEsCL(fecha)}` : "Fecha"}
+              <input
+                type="date"
+                aria-label="Día del reporte"
+                defaultValue={fecha}
+                min={primeraVenta}
+                max={hoy}
+                onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch { /* sin soporte */ } }}
+                onChange={(e) => elegirFecha(e.target.value)}
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              />
+            </label>
           </div>
-          {(mostrarFecha || periodo === "fecha") && (
-            <input
-              ref={fechaRef}
-              type="date"
-              aria-label="Día del reporte"
-              defaultValue={fecha}
-              min={primeraVenta}
-              max={hoy}
-              onChange={(e) => elegirFecha(e.target.value)}
-              className="border border-gray-200 rounded-md px-2 py-1.5 text-sm text-gray-700 bg-white"
-            />
-          )}
           {isAdmin && (
             <>
               <button

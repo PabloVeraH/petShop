@@ -1,5 +1,5 @@
 /**
- * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11, RFD-C-01 a RFD-C-05 y RMP-C-01 a RMP-C-03: ReportesTab — renderizado, PieChart, tooltip y export CSV
+ * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11, RFD-C-01 a RFD-C-06 y RMP-C-01 a RMP-C-03: ReportesTab — renderizado, PieChart, tooltip y export CSV
  * @jest-environment jsdom
  */
 import "@testing-library/jest-dom";
@@ -166,8 +166,8 @@ describe("ReportesTab — PieChart tooltip", () => {
 
     // Los paths de canales están en el primer SVG del DOM.
     // El primer path corresponde al canal con mayor total: pos (700 000 → 80%)
-    // svg[0] = DayChart, svg[1] = PieChart canales
-    const firstCanalPath = document.querySelectorAll("svg")[1].querySelector("path")!;
+    // El primer gráfico de torta es el de canales.
+    const firstCanalPath = document.querySelector("svg[viewBox=\"0 0 240 240\"]")!.querySelector("path")!;
     fireEvent.mouseEnter(firstCanalPath, { clientX: 100, clientY: 100 });
 
     await waitFor(() => expect(screen.getByText("$700.000")).toBeInTheDocument());
@@ -179,8 +179,8 @@ describe("ReportesTab — PieChart tooltip", () => {
     setup();
     await waitForData();
 
-    // svg[0] = DayChart, svg[1] = PieChart canales
-    const firstCanalPath = document.querySelectorAll("svg")[1].querySelector("path")!;
+    // El primer gráfico de torta es el de canales.
+    const firstCanalPath = document.querySelector("svg[viewBox=\"0 0 240 240\"]")!.querySelector("path")!;
     fireEvent.mouseEnter(firstCanalPath, { clientX: 100, clientY: 100 });
     await waitFor(() => expect(screen.getByText("$700.000")).toBeInTheDocument());
 
@@ -302,13 +302,14 @@ describe("ReportesTab — Hoy y vendedor", () => {
 
   beforeEach(() => { mockUserMeta = { storeAdmin: true }; rutas(); });
 
-  it("RHV-C-01: 'Hoy' va antes de '7 días' y pide periodo=hoy", async () => {
+  it("RHV-C-01: 'Días' agrupa Hoy, 7, 30 y 90 días en ese orden; Hoy pide periodo=hoy y queda a la vista en el botón", async () => {
     render(<ReportesTab />);
     await waitForData();
     const botones = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(botones.slice(0, 4)).toEqual(["Hoy", "7 días", "30 días", "90 días"]);
+    expect(botones.slice(0, 5)).toEqual(["Días: 30 días", "Hoy", "7 días", "30 días", "90 días"]);
     fireEvent.click(screen.getByText("Hoy"));
     await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?periodo=hoy"));
+    expect(screen.getByRole("button", { name: "Días: Hoy" })).toBeInTheDocument();
   });
 
   it("RHV-C-02: con Hoy la predicción dice 'No aplica' (no 'Mínimo 10 ventas')", async () => {
@@ -549,31 +550,39 @@ describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
     });
   });
 
+  // El campo de fecha va siempre en el DOM, invisible sobre el botón "Fecha".
+  const etiquetaFecha = () => screen.getByText(/^Fecha/);
+  const botonDias = () => screen.getByRole("button", { name: /^Días/ });
   async function abrirCalendario() {
     render(<ReportesTab />);
     await waitForData();
-    expect(screen.queryByLabelText("Día del reporte")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Fecha" }));
     return screen.getByLabelText("Día del reporte") as HTMLInputElement;
   }
 
-  it("RFD-C-01: 'Fecha' va después de '90 días' y abre un calendario desde el primer día con ventas hasta hoy, sin pedir nada aún", async () => {
+  it("RFD-C-01: 'Fecha' va junto a 'Días' y al tocarlo abre el calendario del primer día con ventas a hoy, sin pedir nada aún", async () => {
+    const showPicker = jest.fn();
+    (HTMLInputElement.prototype as unknown as Record<string, unknown>).showPicker = showPicker;
     const input = await abrirCalendario();
-    const botones = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(botones.slice(0, 5)).toEqual(["Hoy", "7 días", "30 días", "90 días", "Fecha"]);
+    expect(etiquetaFecha()).toHaveTextContent(/^Fecha$/);
+    expect(etiquetaFecha().previousElementSibling).toContainElement(botonDias());
+    expect(etiquetaFecha()).toContainElement(input);
     expect(input).toHaveAttribute("type", "date");
     expect(input).toHaveAttribute("min", PRIMERA);
     expect(input).toHaveAttribute("max", HOY);
-    expect(input).toHaveFocus();
+    fireEvent.click(input);
+    expect(showPicker).toHaveBeenCalledTimes(1);
     expect(reportes()).toHaveLength(1);
+    delete (HTMLInputElement.prototype as unknown as Record<string, unknown>).showPicker;
   });
 
-  it("RFD-C-02: elegir un día pide ese día y marca 'Fecha'; volver a un botón de período oculta el calendario", async () => {
+  it("RFD-C-02: el día elegido se pide y se ve en el mismo botón 'Fecha'; al elegir en 'Días' vuelve a decir 'Fecha'", async () => {
     const input = await abrirCalendario();
     fireEvent.change(input, { target: { value: "2026-04-05" } });
     await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05"));
-    expect(screen.getByRole("button", { name: "Fecha" })).toHaveClass("bg-green-600");
-    expect(screen.getByRole("button", { name: "30 días" })).not.toHaveClass("bg-green-600");
+    expect(etiquetaFecha()).toHaveTextContent("Fecha: 05-04-2026");
+    expect(etiquetaFecha()).toHaveClass("bg-green-600");
+    expect(botonDias()).toHaveTextContent(/^Días$/);
+    expect(botonDias()).not.toHaveClass("bg-green-600");
     await waitFor(() => expect(screen.getByText("No aplica")).toBeInTheDocument());
 
     fireEvent.change(screen.getByLabelText("Canal"), { target: { value: "pos" } });
@@ -581,7 +590,10 @@ describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
 
     fireEvent.click(screen.getByText("7 días"));
     await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?periodo=7&canal=pos"));
-    expect(screen.queryByLabelText("Día del reporte")).not.toBeInTheDocument();
+    expect(etiquetaFecha()).toHaveTextContent(/^Fecha$/);
+    expect(etiquetaFecha()).not.toHaveClass("bg-green-600");
+    expect(botonDias()).toHaveTextContent("Días: 7 días");
+    expect(botonDias()).toHaveClass("bg-green-600");
   });
 
   it("RFD-C-03: un día futuro, anterior a la primera venta o vacío (escrito a mano) no se pide", async () => {
@@ -589,7 +601,28 @@ describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
     for (const v of [sumarDiasISO(HOY, 1), "2026-03-31", ""]) fireEvent.change(input, { target: { value: v } });
     await act(async () => {});
     expect(reportes()).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Fecha" })).not.toHaveClass("bg-green-600");
+    expect(etiquetaFecha()).toHaveTextContent(/^Fecha$/);
+    expect(etiquetaFecha()).not.toHaveClass("bg-green-600");
+  });
+
+  it("RFD-C-06: tocar 'Días' abre y cierra sus opciones (tablet); elegir una o salir del menú lo cierra", async () => {
+    await abrirCalendario();
+    expect(botonDias()).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(botonDias());
+    expect(botonDias()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(botonDias());
+    expect(botonDias()).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(botonDias());
+    fireEvent.click(screen.getByText("90 días"));
+    expect(botonDias()).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?periodo=90"));
+
+    fireEvent.click(botonDias());
+    fireEvent.focusOut(screen.getByText("Hoy"), { relatedTarget: screen.getByText("7 días") });
+    expect(botonDias()).toHaveAttribute("aria-expanded", "true");
+    fireEvent.focusOut(screen.getByText("Hoy"), { relatedTarget: screen.getByLabelText("Canal") });
+    expect(botonDias()).toHaveAttribute("aria-expanded", "false");
   });
 
   it("RFD-C-04: el CSV de ventas lleva el día elegido y el nombre del archivo lo indica", async () => {
@@ -659,7 +692,6 @@ describe("ReportesTab — CSV de métodos de pago (RMP-C)", () => {
   it("RMP-C-02: con un día elegido en el calendario pide esa fecha", async () => {
     render(<ReportesTab />);
     await waitForData();
-    fireEvent.click(screen.getByRole("button", { name: "Fecha" }));
     fireEvent.change(screen.getByLabelText("Día del reporte"), { target: { value: "2026-04-05" } });
     await waitFor(() => expect(llamadas()).toContain("/api/reports?fecha=2026-04-05"));
     const { enlace, spy } = capturarDescarga();
