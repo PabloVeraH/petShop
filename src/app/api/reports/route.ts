@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { ReportsQuerySchema } from "@/lib/validation";
 import { withErrorLogging } from "@/lib/audit";
 import { exigirStoreAdmin } from "@/lib/admin-check";
-import { fechaNegocioDeTimestamp, hoyNegocioISO, inicioPeriodo } from "@/lib/dates";
+import { fechaNegocioDeTimestamp, hoyNegocioISO, inicioPeriodo, rangoDiaNegocio } from "@/lib/dates";
 import { cargarPagosPorVenta, metodosParaAgrupar, resumenBoleta, ventasConPagos } from "@/lib/reports/pagos-reporte";
 import { enLotes, leerPaginas } from "@/lib/reports/paginas";
 
@@ -16,14 +16,15 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   const qParsed = ReportsQuerySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
   if (!qParsed.success) return NextResponse.json({ error: qParsed.error.issues[0].message }, { status: 400 });
-  const { periodo, canal, vendedor } = qParsed.data;
+  const { periodo, canal, vendedor, fecha } = qParsed.data;
   // Ver lo vendido por una persona es solo de administradores de la tienda.
   if (vendedor) {
     const denegado = await exigirStoreAdmin(store_id);
     if (denegado) return denegado;
   }
 
-  const desde = inicioPeriodo(periodo);
+  // Un día elegido en el calendario: de sus 00:00 a las 00:00 del siguiente (Chile).
+  const { desde, hasta } = fecha ? rangoDiaNegocio(fecha) : { desde: inicioPeriodo(periodo), hasta: null };
   const { data: ventas, error: errorVentas } = await leerPaginas((desdeFila, hastaFila) => {
     let query = supabase
       .from("ventas")
@@ -31,6 +32,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
       .eq("store_id", store_id)
       .neq("estado", "anulada")
       .gte("created_at", desde);
+    if (hasta) query = query.lt("created_at", hasta);
     if (canal) query = query.eq("canal", canal);
     if (vendedor) query = query.eq("worker_clerk_id", vendedor);
     return query.order("created_at").order("id").range(desdeFila, hastaFila);
@@ -145,9 +147,10 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   // inflando la proyección ~3.8x cuando las ventas eran esporádicas.
   const MIN_VENTAS_PREDICCION = 10;
   const totalVentasCount = totalTransacciones;
-  // "Hoy" es un día a medias: no sirve para proyectar.
-  const promedioDiario = totalPeriodo / (periodo === "hoy" ? 1 : periodo);
-  const prediccion7dias: number | null = periodo !== "hoy" && totalVentasCount >= MIN_VENTAS_PREDICCION
+  // Un solo día (y "Hoy" va a medias): no sirve para proyectar.
+  const unDia = periodo === "hoy" || !!fecha;
+  const promedioDiario = totalPeriodo / (unDia ? 1 : periodo);
+  const prediccion7dias: number | null = !unDia && totalVentasCount >= MIN_VENTAS_PREDICCION
     ? Math.round(promedioDiario * 7)
     : null;
 
@@ -200,8 +203,20 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     porProducto[prod.id].lotes.push(lote);
   }
 
+  // Primer día con ventas de la tienda: el calendario no ofrece días anteriores.
+  const { data: primera } = await supabase
+    .from("ventas")
+    .select("created_at")
+    .eq("store_id", store_id)
+    .neq("estado", "anulada")
+    .order("created_at")
+    .limit(1);
+  const primeraVenta = primera?.[0] ? fechaNegocioDeTimestamp(primera[0].created_at) : null;
+
   return NextResponse.json({
     periodo,
+    fecha: fecha ?? null,
+    primeraVenta,
     totalPeriodo,
     totalTransacciones,
     ticketPromedio: totalTransacciones ? Math.round(totalPeriodo / totalTransacciones) : 0,

@@ -4,7 +4,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { exigirStoreAdmin } from "@/lib/admin-check";
 import { ReportsExportQuerySchema } from "@/lib/validation";
-import { hoyNegocioISO, inicioPeriodo, instanteDeTimestamp, ZONA_NEGOCIO } from "@/lib/dates";
+import { hoyNegocioISO, inicioPeriodo, instanteDeTimestamp, rangoDiaNegocio, ZONA_NEGOCIO } from "@/lib/dates";
 import { calcularMontoBoleta, etiquetaMetodo } from "@/lib/ventas/pagos";
 import { cargarPagosPorVenta, esVentaPos, pagosDeVenta } from "@/lib/reports/pagos-reporte";
 import { leerPaginas } from "@/lib/reports/paginas";
@@ -24,7 +24,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const hasta = req.nextUrl.searchParams.get("hasta") ?? "";
   const qParsed = ReportsExportQuerySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
   if (!qParsed.success) return NextResponse.json({ error: qParsed.error.issues[0].message }, { status: 400 });
-  const { periodo, canal, vendedor } = qParsed.data;
+  const { periodo, canal, vendedor, fecha } = qParsed.data;
 
   const esc = (v: unknown) => {
     const s = String(v ?? "");
@@ -36,7 +36,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   if (tipo === "ventas") {
     // El tope de fecha fija el conjunto: una venta nueva entre una página y
     // otra las correría.
-    const desdePeriodo = periodo === undefined ? "" : inicioPeriodo(periodo);
+    // Mismo rango que la pantalla: un día elegido o el período.
+    const dia = fecha ? rangoDiaNegocio(fecha) : null;
+    const desdePeriodo = dia ? dia.desde : periodo === undefined ? "" : inicioPeriodo(periodo);
     const ahora = new Date().toISOString();
     const { data, error } = await leerPaginas((desdeFila, hastaFila) => {
       let query = supabase
@@ -45,6 +47,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
         .eq("store_id", store_id)
         .lte("created_at", ahora);
       if (desdePeriodo) query = query.gte("created_at", desdePeriodo);
+      if (dia) query = query.lt("created_at", dia.hasta);
       if (desde) query = query.gte("created_at", desde);
       if (hasta) query = query.lte("created_at", hasta + "T23:59:59");
       if (canal) query = query.eq("canal", canal);
@@ -119,7 +122,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     action: "EXPORT",
     entityType: "report_export",
     changeDescription: `Exportación de ${tipo} generada`,
-    ...(tipo === "ventas" ? { newValues: { periodo: periodo ?? "todo", canal: canal || "todos", vendedor: vendedor || "todos" } } : {}),
+    ...(tipo === "ventas" ? { newValues: { periodo: periodo ?? "todo", ...(fecha ? { fecha } : {}), canal: canal || "todos", vendedor: vendedor || "todos" } } : {}),
     ipAddress,
     userAgent,
   }).catch(() => {});

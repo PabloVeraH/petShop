@@ -32,7 +32,7 @@ function tablas(datos: Record<string, Venta[]>, errorEnConsulta: Record<string, 
   mockFrom.mockImplementation((t: string) => {
     const c: Chain = {};
     let filas = (datos[t] ?? []).slice(0, 1000);
-    for (const k of ["select", "eq", "neq", "gte", "lte", "gt", "in", "not", "order"]) c[k] = jest.fn().mockReturnValue(c);
+    for (const k of ["select", "eq", "neq", "gte", "lte", "lt", "gt", "in", "not", "order", "limit"]) c[k] = jest.fn().mockReturnValue(c);
     c.range = jest.fn().mockImplementation((a: number, b: number) => {
       filas = (datos[t] ?? []).slice(a, Math.min(b + 1, a + 1000));
       return c;
@@ -152,8 +152,10 @@ describe("GET /api/reports — más de 1.000 ventas", () => {
     expect(body.totalPeriodo).toBe(N * 1000);
     expect(body.metodos).toEqual({ efectivo: N * 1000 });
     expect(body.canales.pos.transacciones).toBe(N);
-    expect(chains.ventas.map((c) => c.range.mock.calls[0])).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
-    for (const c of chains.ventas) {
+    // La última consulta a ventas es la del primer día con ventas (sin páginas).
+    const paginas = chains.ventas.slice(0, -1);
+    expect(paginas.map((c) => c.range.mock.calls[0])).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+    for (const c of paginas) {
       expect(c.eq).toHaveBeenCalledWith("store_id", STORE_ID);
       expect(c.neq).toHaveBeenCalledWith("estado", "anulada");
       expect(c.gte).toHaveBeenCalledTimes(1);
@@ -203,7 +205,7 @@ describe("GET /api/reports/export — filtros", () => {
       tablas({ ventas: [] });
       await reporte(`?periodo=${p}`);
       await exportar(`?tipo=ventas&periodo=${p}`);
-      expect(chains.ventas[1].gte.mock.calls).toEqual(chains.ventas[0].gte.mock.calls);
+      expect(chains.ventas.at(-1)!.gte.mock.calls).toEqual(chains.ventas[0].gte.mock.calls);
     }
   });
 
@@ -258,6 +260,66 @@ describe("GET /api/reports/export — filtros", () => {
     expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: "EXPORT", storeId: STORE_ID, userId: "u1",
       newValues: { periodo: "hoy", canal: "todos", vendedor: VENDEDOR },
+    }));
+  });
+});
+
+// RFD-I: un día puntual elegido en el calendario (pedido de la tienda 2026-12-02).
+describe("GET /api/reports y export — un día elegido (?fecha=)", () => {
+  it("RFD-I-01: fecha filtra de las 00:00 a las 00:00 del día siguiente en Chile, manda sobre periodo y no predice", async () => {
+    tablas({ ventas: Array.from({ length: 12 }, (_, i) => venta(i)) });
+    const body = await (await reporte("?fecha=2026-11-20&periodo=90")).json();
+    const c = chains.ventas[0];
+    expect(c.gte.mock.calls).toEqual([["created_at", "2026-11-20T03:00:00.000Z"]]);
+    expect(c.lt).toHaveBeenCalledWith("created_at", "2026-11-21T03:00:00.000Z");
+    expect(c.eq).toHaveBeenCalledWith("store_id", STORE_ID);
+    expect(body).toMatchObject({ fecha: "2026-11-20", totalPeriodo: 12000, prediccion7dias: null, promedioDiario: 12000 });
+  });
+
+  it("RFD-I-02: hoy (aunque en UTC ya sea mañana) se acepta; un día futuro o mal formado → 400 sin consultar", async () => {
+    expect((await reporte("?fecha=2026-11-24")).status).toBe(200);
+    mockFrom.mockClear();
+    for (const f of ["2026-11-25", "2027-01-01", "2026-02-30", "2026-13-01", "24-11-2026", "hoy", ""]) {
+      expect((await reporte(`?fecha=${f}`)).status).toBe(400);
+      expect((await exportar(`?tipo=ventas&fecha=${f}`)).status).toBe(400);
+    }
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("RFD-I-03: primeraVenta es el día (en Chile) de la venta no anulada más antigua de la tienda; sin ventas → null", async () => {
+    tablas({ ventas: [venta(1, { created_at: "2026-03-01T02:00:00" })] });
+    const body = await (await reporte("?periodo=30&store_id=otra")).json();
+    expect(body.primeraVenta).toBe("2026-02-28");
+    const primera = chains.ventas.at(-1)!;
+    expect(primera.eq.mock.calls).toEqual([["store_id", STORE_ID]]);
+    expect(primera.neq).toHaveBeenCalledWith("estado", "anulada");
+    expect(primera.order).toHaveBeenCalledWith("created_at");
+    expect(primera.limit).toHaveBeenCalledWith(1);
+
+    tablas({ ventas: [] });
+    expect((await (await reporte("?periodo=30")).json()).primeraVenta).toBeNull();
+  });
+
+  it("RFD-I-04 (seguridad): con fecha el storeWorker ve el reporte pero no puede filtrar por vendedor; sin sesión → 401", async () => {
+    mockClaims = { publicMetadata: { storeWorker: true, storeId: STORE_ID } };
+    expect((await reporte("?fecha=2026-11-20")).status).toBe(200);
+    mockFrom.mockClear();
+    expect((await reporte(`?fecha=2026-11-20&vendedor=${VENDEDOR}`)).status).toBe(403);
+    expect(mockFrom).not.toHaveBeenCalled();
+    mockGetStoreId.mockResolvedValue(null);
+    expect((await reporte("?fecha=2026-11-20")).status).toBe(401);
+  });
+
+  it("RFD-I-05: el CSV usa el mismo día que la pantalla y la auditoría guarda la fecha", async () => {
+    tablas({ ventas: [] });
+    await reporte("?fecha=2026-11-20");
+    await exportar("?tipo=ventas&fecha=2026-11-20");
+    const [pantalla, csv] = [chains.ventas[0], chains.ventas.at(-1)!];
+    expect(csv.gte.mock.calls).toEqual(pantalla.gte.mock.calls);
+    expect(csv.lt.mock.calls).toEqual(pantalla.lt.mock.calls);
+    expect(csv.eq).toHaveBeenCalledWith("store_id", STORE_ID);
+    expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "EXPORT", newValues: { periodo: "todo", fecha: "2026-11-20", canal: "todos", vendedor: "todos" },
     }));
   });
 });

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { UUIDSchema } from "./primitives";
 import { METODOS_PAGO, MAX_PAGOS, validarFormaPagos } from "@/lib/ventas/pagos";
+import { hoyNegocioISO } from "@/lib/dates";
 
 // Un medio de pago de una venta o cita (pago mixto, docs/plan_pago_mixto.md).
 export const PagoItemSchema = z.object({
@@ -191,6 +192,16 @@ export const ReportsQuerySchema = z.object({
   canal: z.string().optional(),
   // clerk_id del vendedor; solo lo acepta un administrador de la tienda.
   vendedor: z.string().trim().max(255).optional(),
+  // Un día puntual (YYYY-MM-DD de Chile) en vez del período; nunca futuro.
+  // Si llegan los dos, manda la fecha.
+  fecha: z.string()
+    .refine((f) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+      const d = new Date(`${f}T00:00:00Z`);
+      // 2026-02-30 pasaría a marzo y 2026-13-01 es Invalid Date.
+      return !isNaN(d.getTime()) && d.toISOString().startsWith(f) && f <= hoyNegocioISO();
+    }, "Fecha inválida")
+    .optional(),
 });
 
 // Export: los mismos filtros de la pantalla. Sin período no limita la fecha.

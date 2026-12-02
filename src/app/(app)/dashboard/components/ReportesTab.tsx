@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { hoyNegocioISO } from "@/lib/dates";
 import { useUser } from "@clerk/nextjs";
 import { Loader2 } from "lucide-react";
@@ -8,6 +8,9 @@ import MontoBoleta from "./MontoBoleta";
 
 interface ReportsData {
   periodo: number | "hoy";
+  // Día elegido en el calendario (YYYY-MM-DD) y primer día con ventas.
+  fecha?: string | null;
+  primeraVenta?: string | null;
   totalPeriodo: number;
   totalTransacciones: number;
   ticketPromedio: number;
@@ -70,6 +73,16 @@ const paraArchivo = (s: string) =>
 function fmt(n: number) {
   return `$${Math.round(n).toLocaleString("es-CL")}`;
 }
+
+// Al tocar "Fecha" se abre el calendario del navegador; donde no exista
+// showPicker queda el campo a la vista con el foco.
+function abrirCalendario(input: HTMLInputElement | null) {
+  input?.focus();
+  try { input?.showPicker?.(); } catch { /* sin soporte o sin gesto del usuario */ }
+}
+
+// Hoy o un día elegido: la predicción no aplica.
+const unDia = (d: ReportsData) => d.periodo === "hoy" || !!d.fecha;
 
 const textoVentas = (n: number) => `${n} venta${n !== 1 ? "s" : ""}`;
 
@@ -372,7 +385,11 @@ function DayChart({ data }: { data: [string, { total: number; transacciones: num
 }
 
 export default function ReportesTab() {
+  // "fecha" = un día elegido en el calendario (en `fecha`).
   const [periodo, setPeriodo] = useState("30");
+  const [fecha, setFecha] = useState("");
+  const [mostrarFecha, setMostrarFecha] = useState(false);
+  const fechaRef = useRef<HTMLInputElement>(null);
   const [canal, setCanal] = useState("");
   const [vendedor, setVendedor] = useState("");
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
@@ -393,7 +410,7 @@ export default function ReportesTab() {
   useEffect(() => {
     // Una respuesta atrasada de otro filtro no debe pisar la actual.
     let vigente = true;
-    const params = new URLSearchParams({ periodo });
+    const params = new URLSearchParams(periodo === "fecha" ? { fecha } : { periodo });
     if (canal) params.set("canal", canal);
     if (vendedor) params.set("vendedor", vendedor);
     fetch(`/api/reports?${params}`)
@@ -413,7 +430,23 @@ export default function ReportesTab() {
         setLoading(false);
       });
     return () => { vigente = false; };
-  }, [periodo, canal, vendedor]);
+  }, [periodo, fecha, canal, vendedor]);
+
+  useEffect(() => {
+    if (mostrarFecha) abrirCalendario(fechaRef.current);
+  }, [mostrarFecha]);
+
+  const hoy = hoyNegocioISO();
+  const primeraVenta = data?.primeraVenta ?? undefined;
+
+  // El campo no es controlado: al escribir a mano pasa por fechas a medias o
+  // fuera de rango, que se ignoran (el servidor rechaza igual las futuras).
+  function elegirFecha(valor: string) {
+    if (!valor || valor > hoy || (primeraVenta && valor < primeraVenta)) return;
+    if (periodo !== "fecha" || valor !== fecha) setLoading(true);
+    setFecha(valor);
+    setPeriodo("fecha");
+  }
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -430,11 +463,12 @@ export default function ReportesTab() {
     const params = new URLSearchParams({ tipo });
     let nombreArchivo: string = tipo;
     if (tipo === "ventas") {
-      params.set("periodo", periodo);
+      if (periodo === "fecha") params.set("fecha", fecha);
+      else params.set("periodo", periodo);
       if (canal) params.set("canal", canal);
       if (vendedor) params.set("vendedor", vendedor);
       const elegido = vendedores.find((v) => v.clerk_id === vendedor);
-      nombreArchivo = [tipo, periodo === "hoy" ? "hoy" : `${periodo}dias`, canal, elegido ? paraArchivo(nombreVendedor(elegido)) : ""]
+      nombreArchivo = [tipo, periodo === "fecha" ? fecha : periodo === "hoy" ? "hoy" : `${periodo}dias`, canal, elegido ? paraArchivo(nombreVendedor(elegido)) : ""]
         .filter(Boolean).join("-");
     }
     try {
@@ -491,7 +525,7 @@ export default function ReportesTab() {
             {PERIODOS.map((p) => (
               <button
                 key={p.value}
-                onClick={() => { if (p.value !== periodo) setLoading(true); setPeriodo(p.value); }}
+                onClick={() => { if (p.value !== periodo) setLoading(true); setPeriodo(p.value); setMostrarFecha(false); }}
                 className={`px-3 py-1.5 text-sm font-medium transition-colors ${
                   periodo === p.value
                     ? "bg-green-600 text-white"
@@ -501,7 +535,32 @@ export default function ReportesTab() {
                 {p.label}
               </button>
             ))}
+            <button
+              onClick={() => {
+                if (mostrarFecha) abrirCalendario(fechaRef.current);
+                else setMostrarFecha(true);
+              }}
+              className={`px-3 py-1.5 text-sm font-medium transition-colors ${
+                periodo === "fecha"
+                  ? "bg-green-600 text-white"
+                  : "bg-white text-gray-600 hover:bg-gray-50"
+              }`}
+            >
+              Fecha
+            </button>
           </div>
+          {(mostrarFecha || periodo === "fecha") && (
+            <input
+              ref={fechaRef}
+              type="date"
+              aria-label="Día del reporte"
+              defaultValue={fecha}
+              min={primeraVenta}
+              max={hoy}
+              onChange={(e) => elegirFecha(e.target.value)}
+              className="border border-gray-200 rounded-md px-2 py-1.5 text-sm text-gray-700 bg-white"
+            />
+          )}
           {isAdmin && (
             <>
               <button
@@ -548,8 +607,8 @@ export default function ReportesTab() {
               { label: "Venta promedio de Venta", value: fmt(data.ticketPromedio) },
               {
                 label: "Predicción prox. 7 días",
-                value: data.prediccion7dias != null ? fmt(data.prediccion7dias) : data.periodo === "hoy" ? "No aplica" : "Datos insuficientes",
-                sub: data.prediccion7dias != null ? `~${fmt(data.promedioDiario)}/día` : data.periodo === "hoy" ? "Elige 7 días o más" : "Mínimo 10 ventas requeridas",
+                value: data.prediccion7dias != null ? fmt(data.prediccion7dias) : unDia(data) ? "No aplica" : "Datos insuficientes",
+                sub: data.prediccion7dias != null ? `~${fmt(data.promedioDiario)}/día` : unDia(data) ? "Elige 7 días o más" : "Mínimo 10 ventas requeridas",
               },
             ].map((kpi) => (
               <div key={kpi.label} className="bg-white rounded-lg border border-gray-200 p-4">

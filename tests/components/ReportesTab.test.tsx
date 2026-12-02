@@ -1,9 +1,10 @@
 /**
- * Tests RC-01 a RC-16 y RHV-C-01 a RHV-C-11: ReportesTab — renderizado, PieChart, tooltip y export CSV
+ * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11 y RFD-C-01 a RFD-C-05: ReportesTab — renderizado, PieChart, tooltip y export CSV
  * @jest-environment jsdom
  */
 import "@testing-library/jest-dom";
 import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { hoyNegocioISO, sumarDiasISO } from "@/lib/dates";
 
 // ── Mock data ─────────────────────────────────────────────────────────────────
 
@@ -525,5 +526,91 @@ describe("ReportesTab — tooltip de ventas en barras (RC-17…20)", () => {
     fireEvent.mouseEnter(screen.getByTestId("barra-Alimento Premium"), { clientX: 50, clientY: 50 });
     fireEvent.mouseEnter(screen.getByTestId("barra-efectivo"), { clientX: 50, clientY: 50 });
     expect(tooltip()).not.toBeInTheDocument();
+  });
+});
+
+// RFD-C: botón "Fecha" con calendario para un día puntual (pedido 2026-12-02).
+describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
+  const PRIMERA = "2026-04-01";
+  const HOY = hoyNegocioISO();
+  const llamadas = () => (global.fetch as jest.Mock).mock.calls.map(([u]) => String(u));
+  const reportes = () => llamadas().filter((u) => u.startsWith("/api/reports?"));
+  let responder: (u: string) => unknown;
+
+  beforeEach(() => {
+    mockUserMeta = { storeAdmin: true };
+    responder = (u) => ({ ok: true, json: async () => ({ ...MOCK_DATA, primeraVenta: PRIMERA, ...(u.includes("fecha=") ? { periodo: 30, fecha: "x", prediccion7dias: null } : {}) }) });
+    (global.fetch as jest.Mock).mockReset().mockImplementation((url: string) => {
+      if (url === "/api/workers") return Promise.resolve({ ok: true, json: async () => [] });
+      if (url.startsWith("/api/reports/export")) return Promise.resolve({ ok: true, status: 200, blob: async () => new Blob(["a"]) });
+      return Promise.resolve(responder(url));
+    });
+  });
+
+  async function abrirCalendario() {
+    render(<ReportesTab />);
+    await waitForData();
+    expect(screen.queryByLabelText("Día del reporte")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fecha" }));
+    return screen.getByLabelText("Día del reporte") as HTMLInputElement;
+  }
+
+  it("RFD-C-01: 'Fecha' va después de '90 días' y abre un calendario desde el primer día con ventas hasta hoy, sin pedir nada aún", async () => {
+    const input = await abrirCalendario();
+    const botones = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(botones.slice(0, 5)).toEqual(["Hoy", "7 días", "30 días", "90 días", "Fecha"]);
+    expect(input).toHaveAttribute("type", "date");
+    expect(input).toHaveAttribute("min", PRIMERA);
+    expect(input).toHaveAttribute("max", HOY);
+    expect(input).toHaveFocus();
+    expect(reportes()).toHaveLength(1);
+  });
+
+  it("RFD-C-02: elegir un día pide ese día y marca 'Fecha'; volver a un botón de período oculta el calendario", async () => {
+    const input = await abrirCalendario();
+    fireEvent.change(input, { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05"));
+    expect(screen.getByRole("button", { name: "Fecha" })).toHaveClass("bg-green-600");
+    expect(screen.getByRole("button", { name: "30 días" })).not.toHaveClass("bg-green-600");
+    await waitFor(() => expect(screen.getByText("No aplica")).toBeInTheDocument());
+
+    fireEvent.change(screen.getByLabelText("Canal"), { target: { value: "pos" } });
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05&canal=pos"));
+
+    fireEvent.click(screen.getByText("7 días"));
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?periodo=7&canal=pos"));
+    expect(screen.queryByLabelText("Día del reporte")).not.toBeInTheDocument();
+  });
+
+  it("RFD-C-03: un día futuro, anterior a la primera venta o vacío (escrito a mano) no se pide", async () => {
+    const input = await abrirCalendario();
+    for (const v of [sumarDiasISO(HOY, 1), "2026-03-31", ""]) fireEvent.change(input, { target: { value: v } });
+    await act(async () => {});
+    expect(reportes()).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Fecha" })).not.toHaveClass("bg-green-600");
+  });
+
+  it("RFD-C-04: el CSV de ventas lleva el día elegido y el nombre del archivo lo indica", async () => {
+    const input = await abrirCalendario();
+    fireEvent.change(input, { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(reportes().at(-1)).toBe("/api/reports?fecha=2026-04-05"));
+    const enlace = { click: jest.fn(), href: "", download: "" };
+    const orig = document.createElement.bind(document);
+    const spy = jest.spyOn(document, "createElement").mockImplementation((tag: string) =>
+      tag === "a" ? (enlace as unknown as HTMLAnchorElement) : orig(tag));
+    (URL as unknown as Record<string, unknown>).createObjectURL = jest.fn(() => "blob:x");
+    fireEvent.click(screen.getByText("↓ Ventas CSV"));
+    await waitFor(() => expect(enlace.click).toHaveBeenCalled());
+    expect(llamadas().at(-1)).toBe("/api/reports/export?tipo=ventas&fecha=2026-04-05");
+    expect(enlace.download).toMatch(/^ventas-2026-04-05-\d{4}-\d{2}-\d{2}\.csv$/);
+    spy.mockRestore();
+  });
+
+  it("RFD-C-05: si la API rechaza el día, se muestra el error y no quedan los datos anteriores", async () => {
+    const input = await abrirCalendario();
+    responder = () => ({ ok: false, json: async () => ({ error: "Fecha inválida" }) });
+    fireEvent.change(input, { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar los reportes"));
+    expect(screen.queryByText("Total Ventas período")).not.toBeInTheDocument();
   });
 });

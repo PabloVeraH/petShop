@@ -50,6 +50,7 @@ describe("GET /api/reports - vencimientos section", () => {
     ventasChain.gt = jest.fn().mockReturnValue(ventasChain);
     ventasChain.order = jest.fn().mockReturnValue(ventasChain);
     ventasChain.range = jest.fn().mockReturnValue(ventasChain);
+    ventasChain.limit = jest.fn().mockReturnValue(ventasChain);
     (ventasChain as Record<string, unknown>).then = (resolve: (v: unknown) => unknown) => resolve({ data: ventasData, error: null });
 
     const itemsChain: Record<string, jest.Mock> = {};
@@ -649,6 +650,7 @@ describe("GET /api/reports - vencimientos section", () => {
           chain.in = jest.fn().mockReturnValue(chain);
           chain.order = jest.fn().mockReturnValue(chain);
           chain.range = jest.fn().mockReturnValue(chain);
+          chain.limit = jest.fn().mockReturnValue(chain);
           (chain as Record<string, unknown>).then = (resolve: (v: unknown) => unknown) => resolve({ data: null, error: null });
           chain.not = jest.fn().mockReturnValue(chain);
           return chain;
