@@ -64,6 +64,8 @@ interface Vendedor {
   email: string;
 }
 
+type TipoExport = "ventas" | "metodos" | "inventario";
+
 const nombreVendedor = (v: Vendedor) => v.nombre?.trim() || v.email;
 
 // Para el nombre del archivo exportado: "José Pérez" → "jose-perez".
@@ -396,7 +398,7 @@ export default function ReportesTab() {
   const [data, setData] = useState<ReportsData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [exporting, setExporting] = useState<"ventas" | "inventario" | null>(null);
+  const [exporting, setExporting] = useState<TipoExport | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   // Ocultar el export y el selector de vendedor al storeWorker es conveniencia
   // de UX: el control real es el servidor (GET /api/reports/export y
@@ -456,19 +458,19 @@ export default function ReportesTab() {
       .catch(() => {}); // sin lista queda "Todos los vendedores"
   }, [isAdmin]);
 
-  async function handleExport(tipo: "ventas" | "inventario") {
+  async function handleExport(tipo: TipoExport) {
     setExporting(tipo);
     setExportError(null);
-    // El CSV de ventas lleva los mismos filtros que la pantalla.
+    // Los CSV de ventas y de métodos de pago llevan los filtros de la pantalla.
     const params = new URLSearchParams({ tipo });
     let nombreArchivo: string = tipo;
-    if (tipo === "ventas") {
+    if (tipo !== "inventario") {
       if (periodo === "fecha") params.set("fecha", fecha);
       else params.set("periodo", periodo);
       if (canal) params.set("canal", canal);
       if (vendedor) params.set("vendedor", vendedor);
       const elegido = vendedores.find((v) => v.clerk_id === vendedor);
-      nombreArchivo = [tipo, periodo === "fecha" ? fecha : periodo === "hoy" ? "hoy" : `${periodo}dias`, canal, elegido ? paraArchivo(nombreVendedor(elegido)) : ""]
+      nombreArchivo = [tipo === "metodos" ? "metodos-pago" : tipo, periodo === "fecha" ? fecha : periodo === "hoy" ? "hoy" : `${periodo}dias`, canal, elegido ? paraArchivo(nombreVendedor(elegido)) : ""]
         .filter(Boolean).join("-");
     }
     try {
@@ -569,6 +571,13 @@ export default function ReportesTab() {
                 className="px-3 py-1.5 text-sm border border-gray-300 rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-50"
               >
                 {exporting === "ventas" ? "Exportando..." : "↓ Ventas CSV"}
+              </button>
+              <button
+                onClick={() => handleExport("metodos")}
+                disabled={exporting === "metodos"}
+                className="px-3 py-1.5 text-sm border border-gray-300 rounded-md text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              >
+                {exporting === "metodos" ? "Exportando..." : "↓ Métodos de Pago"}
               </button>
               <button
                 onClick={() => handleExport("inventario")}

@@ -323,3 +323,88 @@ describe("GET /api/reports y export — un día elegido (?fecha=)", () => {
     }));
   });
 });
+
+// RMP-I: CSV "Métodos de Pago" — totales por método con los filtros de la pantalla (pedido 2026-12-02).
+describe("GET /api/reports/export?tipo=metodos", () => {
+  const ventasMixtas = () => tablas({
+    ventas: [
+      venta(1, { metodo_pago: "efectivo", total: 1000 }),
+      venta(2, { metodo_pago: "debito", total: 2000 }),
+      venta(3, { metodo_pago: "mixto", total: 3000 }),
+    ],
+    pagos: [
+      { venta_id: "v3", metodo: "efectivo", monto: 1000 },
+      { venta_id: "v3", metodo: "credito", monto: 2000 },
+    ],
+  });
+
+  it("RMP-I-01: suma por método (la mixta repartida en sus métodos reales), los cuatro siempre y el total", async () => {
+    ventasMixtas();
+    const res = await exportar("?tipo=metodos&periodo=30");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/csv");
+    expect((await res.text()).trim().split("\n")).toEqual([
+      "Método de pago,Monto,Ventas",
+      "Efectivo,2000,2",
+      "Débito,2000,1",
+      "Crédito,2000,1",
+      "Transferencia,0,0",
+      "Total,6000,3",
+    ]);
+    // Solo se leen los pagos de la mixta, de la tienda de la sesión.
+    expect(chains.pagos).toHaveLength(1);
+    expect(chains.pagos[0].in).toHaveBeenCalledWith("venta_id", ["v3"]);
+    expect(chains.pagos[0].eq).toHaveBeenCalledWith("store_id", STORE_ID);
+  });
+
+  it("RMP-I-02: sin anuladas, con período/día, canal y vendedor, igual que la pantalla", async () => {
+    tablas({ ventas: [] });
+    await reporte(`?fecha=2026-11-20&canal=pos&vendedor=${VENDEDOR}`);
+    await exportar(`?tipo=metodos&fecha=2026-11-20&canal=pos&vendedor=${VENDEDOR}&store_id=otra`);
+    const [pantalla, csv] = [chains.ventas[0], chains.ventas.at(-1)!];
+    expect(csv.neq).toHaveBeenCalledWith("estado", "anulada");
+    expect(csv.gte.mock.calls).toEqual(pantalla.gte.mock.calls);
+    expect(csv.lt.mock.calls).toEqual(pantalla.lt.mock.calls);
+    expect(csv.eq.mock.calls).toEqual([["store_id", STORE_ID], ["canal", "pos"], ["worker_clerk_id", VENDEDOR]]);
+
+    for (const p of ["hoy", "7"]) {
+      tablas({ ventas: [] });
+      await reporte(`?periodo=${p}`);
+      await exportar(`?tipo=metodos&periodo=${p}`);
+      expect(chains.ventas.at(-1)!.gte.mock.calls).toEqual(chains.ventas[0].gte.mock.calls);
+    }
+  });
+
+  it("RMP-I-03: nota de crédito o saldo a favor aparecen (después de los cuatro) solo si se usaron; sin ventas, todo en 0", async () => {
+    tablas({ ventas: [venta(1, { metodo_pago: "nota_credito", total: 500 }), venta(2, { metodo_pago: "transferencia", total: 700 })] });
+    const filas = (await (await exportar("?tipo=metodos&periodo=30")).text()).trim().split("\n");
+    expect(filas.slice(1)).toEqual(["Efectivo,0,0", "Débito,0,0", "Crédito,0,0", "Transferencia,700,1", "Nota de crédito,500,1", "Total,1200,2"]);
+
+    tablas({ ventas: [] });
+    const vacias = (await (await exportar("?tipo=metodos&periodo=hoy")).text()).trim().split("\n");
+    expect(vacias.at(-1)).toBe("Total,0,0");
+    expect(chains.pagos).toBeUndefined();
+  });
+
+  it("RMP-I-04 (seguridad): storeWorker → 403 y sin sesión → 401 sin consultar; error de BD → 500 sin CSV ni auditoría; la auditoría guarda los filtros", async () => {
+    mockClaims = { publicMetadata: { storeWorker: true, storeId: STORE_ID } };
+    expect((await exportar("?tipo=metodos&periodo=hoy")).status).toBe(403);
+    mockClaims = ADMIN;
+    mockGetStoreId.mockResolvedValueOnce(null);
+    expect((await exportar("?tipo=metodos&periodo=hoy")).status).toBe(401);
+    expect(mockFrom).not.toHaveBeenCalled();
+
+    tablas({ ventas: [venta(1)] }, { ventas: 1 });
+    const res = await exportar("?tipo=metodos&periodo=30");
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Error interno" });
+    expect(mockLogAudit).not.toHaveBeenCalled();
+
+    ventasMixtas();
+    await exportar(`?tipo=metodos&periodo=hoy&vendedor=${VENDEDOR}`);
+    expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: "EXPORT", storeId: STORE_ID, changeDescription: "Exportación de metodos generada",
+      newValues: { periodo: "hoy", canal: "todos", vendedor: VENDEDOR },
+    }));
+  });
+});

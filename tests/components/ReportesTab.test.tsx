@@ -1,5 +1,5 @@
 /**
- * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11 y RFD-C-01 a RFD-C-05: ReportesTab — renderizado, PieChart, tooltip y export CSV
+ * Tests RC-01 a RC-20, RHV-C-01 a RHV-C-11, RFD-C-01 a RFD-C-05 y RMP-C-01 a RMP-C-03: ReportesTab — renderizado, PieChart, tooltip y export CSV
  * @jest-environment jsdom
  */
 import "@testing-library/jest-dom";
@@ -222,6 +222,7 @@ describe("ReportesTab — export CSV", () => {
     const { unmount } = render(<ReportesTab />);
     expect(screen.queryByText("↓ Ventas CSV")).not.toBeInTheDocument();
     expect(screen.queryByText("↓ Inventario CSV")).not.toBeInTheDocument();
+    expect(screen.queryByText("↓ Métodos de Pago")).not.toBeInTheDocument();
     unmount();
 
     for (const meta of [{ storeAdmin: true }, { systemAdmin: true }]) {
@@ -230,6 +231,7 @@ describe("ReportesTab — export CSV", () => {
       const r = render(<ReportesTab />);
       expect(screen.getByText("↓ Ventas CSV")).toBeInTheDocument();
       expect(screen.getByText("↓ Inventario CSV")).toBeInTheDocument();
+      expect(screen.getByText("↓ Métodos de Pago")).toBeInTheDocument();
       r.unmount();
     }
   });
@@ -612,5 +614,71 @@ describe("ReportesTab — un día elegido en el calendario (RFD-C)", () => {
     fireEvent.change(input, { target: { value: "2026-04-05" } });
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No se pudieron cargar los reportes"));
     expect(screen.queryByText("Total Ventas período")).not.toBeInTheDocument();
+  });
+});
+
+// RMP-C: botón "Métodos de Pago" (CSV con el total por método, pedido 2026-12-02).
+describe("ReportesTab — CSV de métodos de pago (RMP-C)", () => {
+  const llamadas = () => (global.fetch as jest.Mock).mock.calls.map(([u]) => String(u));
+  let exportar: () => unknown;
+
+  beforeEach(() => {
+    mockUserMeta = { storeAdmin: true };
+    exportar = () => ({ ok: true, status: 200, blob: async () => new Blob(["a"]) });
+    (global.fetch as jest.Mock).mockReset().mockImplementation((url: string) => {
+      if (url === "/api/workers") return Promise.resolve({ ok: true, json: async () => [{ clerk_id: "user_ana", nombre: "Ana Peña", email: "a@x.cl" }] });
+      if (url.startsWith("/api/reports/export")) return Promise.resolve(exportar());
+      return Promise.resolve({ ok: true, json: async () => ({ ...MOCK_DATA, primeraVenta: "2026-04-01" }) });
+    });
+  });
+
+  function capturarDescarga() {
+    const enlace = { click: jest.fn(), href: "", download: "" };
+    const orig = document.createElement.bind(document);
+    const spy = jest.spyOn(document, "createElement").mockImplementation((tag: string) =>
+      tag === "a" ? (enlace as unknown as HTMLAnchorElement) : orig(tag));
+    (URL as unknown as Record<string, unknown>).createObjectURL = jest.fn(() => "blob:x");
+    return { enlace, spy };
+  }
+
+  it("RMP-C-01: pide tipo=metodos con período, canal y vendedor en pantalla; el archivo los indica", async () => {
+    render(<ReportesTab />);
+    await screen.findByRole("option", { name: "Ana Peña" });
+    fireEvent.click(screen.getByText("Hoy"));
+    fireEvent.change(screen.getByLabelText("Canal"), { target: { value: "pos" } });
+    fireEvent.change(screen.getByLabelText("Vendedor"), { target: { value: "user_ana" } });
+    await waitForData();
+    const { enlace, spy } = capturarDescarga();
+    fireEvent.click(screen.getByText("↓ Métodos de Pago"));
+    await waitFor(() => expect(enlace.click).toHaveBeenCalled());
+    expect(llamadas().at(-1)).toBe("/api/reports/export?tipo=metodos&periodo=hoy&canal=pos&vendedor=user_ana");
+    expect(enlace.download).toMatch(/^metodos-pago-hoy-pos-ana-pena-\d{4}-\d{2}-\d{2}\.csv$/);
+    spy.mockRestore();
+  });
+
+  it("RMP-C-02: con un día elegido en el calendario pide esa fecha", async () => {
+    render(<ReportesTab />);
+    await waitForData();
+    fireEvent.click(screen.getByRole("button", { name: "Fecha" }));
+    fireEvent.change(screen.getByLabelText("Día del reporte"), { target: { value: "2026-04-05" } });
+    await waitFor(() => expect(llamadas()).toContain("/api/reports?fecha=2026-04-05"));
+    const { enlace, spy } = capturarDescarga();
+    fireEvent.click(screen.getByText("↓ Métodos de Pago"));
+    await waitFor(() => expect(enlace.click).toHaveBeenCalled());
+    expect(llamadas().at(-1)).toBe("/api/reports/export?tipo=metodos&fecha=2026-04-05");
+    expect(enlace.download).toMatch(/^metodos-pago-2026-04-05-\d{4}/);
+    spy.mockRestore();
+  });
+
+  it("RMP-C-03: si la API falla muestra el error, no descarga y el botón vuelve a quedar disponible", async () => {
+    exportar = () => ({ ok: false, status: 500, json: async () => ({ error: "Error interno" }) });
+    render(<ReportesTab />);
+    await waitForData();
+    const { enlace, spy } = capturarDescarga();
+    fireEvent.click(screen.getByText("↓ Métodos de Pago"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo exportar: Error interno");
+    expect(enlace.click).not.toHaveBeenCalled();
+    expect(screen.getByText("↓ Métodos de Pago")).not.toBeDisabled();
+    spy.mockRestore();
   });
 });

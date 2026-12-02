@@ -5,8 +5,8 @@ import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { exigirStoreAdmin } from "@/lib/admin-check";
 import { ReportsExportQuerySchema } from "@/lib/validation";
 import { hoyNegocioISO, inicioPeriodo, instanteDeTimestamp, rangoDiaNegocio, ZONA_NEGOCIO } from "@/lib/dates";
-import { calcularMontoBoleta, etiquetaMetodo } from "@/lib/ventas/pagos";
-import { cargarPagosPorVenta, esVentaPos, pagosDeVenta } from "@/lib/reports/pagos-reporte";
+import { calcularMontoBoleta, etiquetaMetodo, METODOS_PAGO } from "@/lib/ventas/pagos";
+import { cargarPagosPorVenta, esVentaPos, metodosParaAgrupar, pagosDeVenta } from "@/lib/reports/pagos-reporte";
 import { leerPaginas } from "@/lib/reports/paginas";
 
 export const GET = withErrorLogging(async (req: NextRequest) => {
@@ -33,13 +33,13 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   let csv = "";
 
+  // Mismo rango que la pantalla: un día elegido o el período. El tope "ahora"
+  // fija el conjunto: una venta nueva entre una página y otra las correría.
+  const dia = fecha ? rangoDiaNegocio(fecha) : null;
+  const desdePeriodo = dia ? dia.desde : periodo === undefined ? "" : inicioPeriodo(periodo);
+  const ahora = new Date().toISOString();
+
   if (tipo === "ventas") {
-    // El tope de fecha fija el conjunto: una venta nueva entre una página y
-    // otra las correría.
-    // Mismo rango que la pantalla: un día elegido o el período.
-    const dia = fecha ? rangoDiaNegocio(fecha) : null;
-    const desdePeriodo = dia ? dia.desde : periodo === undefined ? "" : inicioPeriodo(periodo);
-    const ahora = new Date().toISOString();
     const { data, error } = await leerPaginas((desdeFila, hastaFila) => {
       let query = supabase
         .from("ventas")
@@ -96,6 +96,47 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
         esVentaPos(v) ? calcularMontoBoleta(pagos) : "",
       ].join(",") + "\n";
     }
+  } else if (tipo === "metodos") {
+    // Totales por método de pago con los filtros de la pantalla; como el
+    // gráfico "Métodos de pago" de /api/reports: sin anuladas y la venta
+    // mixta repartida entre sus métodos reales.
+    const { data, error } = await leerPaginas((desdeFila, hastaFila) => {
+      let query = supabase
+        .from("ventas")
+        .select("id, total, metodo_pago, canal")
+        .eq("store_id", store_id)
+        .neq("estado", "anulada")
+        .lte("created_at", ahora);
+      if (desdePeriodo) query = query.gte("created_at", desdePeriodo);
+      if (dia) query = query.lt("created_at", dia.hasta);
+      if (canal) query = query.eq("canal", canal);
+      if (vendedor) query = query.eq("worker_clerk_id", vendedor);
+      return query.order("created_at").order("id").range(desdeFila, hastaFila);
+    });
+    if (error || !data) return NextResponse.json({ error: "Error interno" }, { status: 500 });
+
+    const mixtas = data.filter((v) => v.metodo_pago === "mixto").map((v) => v.id);
+    const pagosPorVenta = await cargarPagosPorVenta(supabase, store_id, mixtas);
+    const porMetodo = new Map<string, { monto: number; ventas: number }>(
+      // Efectivo, débito, crédito y transferencia siempre, aunque sumen $0.
+      ["efectivo", "debito", "credito", "transferencia"].map((m) => [m, { monto: 0, ventas: 0 }]),
+    );
+    for (const v of data) {
+      const pagos = metodosParaAgrupar(v, pagosPorVenta);
+      for (const p of pagos) {
+        const fila = porMetodo.get(p.metodo) ?? { monto: 0, ventas: 0 };
+        fila.monto += p.monto;
+        porMetodo.set(p.metodo, fila);
+      }
+      // Una mixta cuenta una vez en cada uno de sus métodos (como la pantalla).
+      for (const m of new Set(pagos.map((p) => p.metodo))) porMetodo.get(m)!.ventas += 1;
+    }
+    // Orden fijo; otros métodos (nota de crédito, saldo a favor) solo si hubo.
+    const orden = (m: string) => { const i = (METODOS_PAGO as readonly string[]).indexOf(m); return i < 0 ? 99 : i; };
+    const filas = [...porMetodo].sort(([a], [b]) => orden(a) - orden(b));
+    csv = "Método de pago,Monto,Ventas\n";
+    for (const [m, f] of filas) csv += [esc(etiquetaMetodo(m)), Math.round(f.monto), f.ventas].join(",") + "\n";
+    csv += ["Total", Math.round(filas.reduce((s, [, f]) => s + f.monto, 0)), data.length].join(",") + "\n";
   } else if (tipo === "inventario") {
     const { data } = await supabase
       .from("productos")
@@ -122,7 +163,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     action: "EXPORT",
     entityType: "report_export",
     changeDescription: `Exportación de ${tipo} generada`,
-    ...(tipo === "ventas" ? { newValues: { periodo: periodo ?? "todo", ...(fecha ? { fecha } : {}), canal: canal || "todos", vendedor: vendedor || "todos" } } : {}),
+    ...(tipo === "ventas" || tipo === "metodos" ? { newValues: { periodo: periodo ?? "todo", ...(fecha ? { fecha } : {}), canal: canal || "todos", vendedor: vendedor || "todos" } } : {}),
     ipAddress,
     userAgent,
   }).catch(() => {});
