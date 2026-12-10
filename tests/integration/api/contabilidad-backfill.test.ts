@@ -399,7 +399,7 @@ describe("POST /api/contabilidad/backfill", () => {
         notas: [{ id: "nc1", created_at: "2026-06-01T10:00:00Z", monto_total: 3000, tipo_reembolso: "reembolso_directo", numero_nc: "NC-20260601-AAAA1111" }],
         ncIngresoEntries: [],
         ncCogsEntries: [],
-        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 } }] },
+        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 }, venta_items: { es_granel: false } }] },
       });
 
       const res = await POST(backfillReq());
@@ -424,7 +424,7 @@ describe("POST /api/contabilidad/backfill", () => {
         notas: [{ id: "nc1", created_at: "2026-06-01T10:00:00Z", monto_total: 3000, tipo_reembolso: "reembolso_directo", numero_nc: "NC-20260601-AAAA1111" }],
         ncIngresoEntries: [{ referencia_id: "nc1" }],
         ncCogsEntries: [],
-        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 } }] },
+        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 }, venta_items: { es_granel: false } }] },
       });
 
       const res = await POST(backfillReq());
@@ -442,7 +442,7 @@ describe("POST /api/contabilidad/backfill", () => {
         notas: [{ id: "nc1", created_at: "2026-06-01T10:00:00Z", monto_total: 3000, tipo_reembolso: "reembolso_directo", numero_nc: "NC-20260601-AAAA1111" }],
         ncIngresoEntries: [{ referencia_id: "nc1" }],
         ncCogsEntries: [{ referencia_id: "nc1" }],
-        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 } }] },
+        ncItemsByNc: { nc1: [{ cantidad_devuelta: 3, productos: { costo: 500 }, venta_items: { es_granel: false } }] },
       });
 
       const res = await POST(backfillReq());

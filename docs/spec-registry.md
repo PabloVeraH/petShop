@@ -2823,3 +2823,4 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | I-855…856 | Cierre de Mes con más de 1.000 asientos: estima solo el costo faltante; aborta sin crear asiento si no puede leer los existentes | /api/contabilidad/cierre-mes | integration |
 | I-857…858 | Backfill: REGRESIÓN no duplica asientos con más de 1.000 ventas; error de lectura → 500 sin crear nada | POST /api/contabilidad/backfill | integration |
 | CP-40 | REGRESIÓN: un informe contable que falla muestra un aviso en su pestaña, no montos en $0 | ContabilidadPage | component |
+| I-859…861 | REGRESIÓN costo a granel = proporción del saco (no kg × costo del saco), en ventas y devoluciones: Estado de Resultado, Cierre de Mes y Backfill | /api/contabilidad | integration |

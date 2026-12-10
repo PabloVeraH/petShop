@@ -1,5 +1,6 @@
 /**
  * Tests I-850 a I-858: informes contables de una tienda con muchos asientos.
+ * Tests I-859 a I-861: costo de las ventas y devoluciones a granel.
  *
  * Regresión real: un mes con más de ~300 ventas mostraba el Estado de Resultado
  * con gastos pero ingresos en $0. El Supabase de estos tests aplica los dos
@@ -226,5 +227,64 @@ describe("informes contables con muchos asientos", () => {
 
     expect(res.status).toBe(500);
     expect(crearAsiento).not.toHaveBeenCalled();
+  });
+});
+
+// Saco de 15 kg que costó $30.000. Se venden 1,5 kg (costo $3.000) y 2 sacos
+// cerrados ($60.000). Regresión real: el informe contaba $45.000 por los 1,5 kg.
+describe("costo a granel", () => {
+  const SACO = { costo: 30000, peso_gramos: 15000 };
+
+  function tiendaGranel(): Tablas {
+    const t = tiendaConVentas(1);
+    const [{ id: venta_id }] = t.ventas;
+    t.venta_items = [
+      { id: "granel", venta_id, cantidad: 1.5, es_granel: true, gramos: 1500, productos: SACO },
+      { id: "sacos", venta_id, cantidad: 2, es_granel: false, gramos: null, productos: SACO },
+    ];
+    t.journal_entries = t.journal_entries.filter((e) => !String(e.id).endsWith("-cogs"));
+    // Se devuelven 0,5 kg ($1.000) con reposición de stock.
+    t.notas_credito = [{
+      id: "nc1", store_id: TIENDA, created_at: "2026-11-02T15:00:00", monto_total: 1000,
+      tipo_reembolso: "efectivo", numero_nc: "NC-1", ventas: { estado: "completada" },
+    }];
+    t.nota_credito_items = [{
+      id: "nci1", nota_credito_id: "nc1", venta_item_id: "granel", cantidad_devuelta: 0.5, restituir_stock: true,
+      productos: SACO, venta_items: { es_granel: true },
+    }];
+    return t;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (authModule.getStoreId as jest.Mock).mockResolvedValue({ storeId: TIENDA, userId: "u1" });
+    (crearAsiento as jest.Mock).mockResolvedValue("asiento-nuevo");
+  });
+
+  it("I-859: REGRESIÓN — el Estado de Resultado cuesta los kilos como proporción del saco, también al devolver", async () => {
+    usarBd(tiendaGranel());
+
+    const body = await (await estadoResultado(get("estado-resultado?mes=11&año=2026"))).json();
+
+    expect(body.gastos.costo_venta).toBe(3000 + 60000 - 1000);
+  });
+
+  it("I-860: REGRESIÓN — el cierre de mes estima el costo faltante con la proporción del saco", async () => {
+    usarBd(tiendaGranel());
+
+    const body = await (await previewCierre(get("cierre-mes/preview?mes=11&año=2026"))).json();
+
+    expect(body.cogs_estimado).toBe(62000);
+  });
+
+  it("I-861: REGRESIÓN — el backfill crea el costo de la venta y el de la devolución con la proporción del saco", async () => {
+    usarBd(tiendaGranel());
+
+    await backfill(post("backfill"));
+
+    const costo = (prefijo: string) => (crearAsiento as jest.Mock).mock.calls
+      .map(([a]) => a).find((a) => a.descripcion.startsWith(prefijo)).lineas[0].debito;
+    expect(costo("COGS venta")).toBe(63000);
+    expect(costo("Reverso COGS")).toBe(1000);
   });
 });

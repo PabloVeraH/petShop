@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase";
+import { costoLinea, type ProductoCosto } from "@/lib/granel";
 import { inicioDiaNegocio, sumarDiasISO } from "@/lib/dates";
 import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
 import { leerLineas } from "./lecturas";
@@ -8,8 +9,8 @@ const INGRESOS_CODIGOS = [CUENTAS.VENTAS.codigo];
 const DEVOLUCIONES_CODIGOS = [CUENTAS.DEVOLUCIONES.codigo];
 const COGS_CODIGOS = [CUENTAS.COGS.codigo];
 
-type ItemConCosto = { cantidad: number; productos: { costo: number } | null };
-type DevueltoConCosto = { cantidad_devuelta: number; productos: { costo: number } | null };
+type ItemConCosto = { cantidad: number; es_granel: boolean; productos: ProductoCosto | null };
+type DevueltoConCosto = { cantidad_devuelta: number; productos: ProductoCosto | null; venta_items: { es_granel: boolean } };
 
 // leerPaginas entrega el error de Supabase como unknown.
 const mensaje = (error: unknown) => (error as { message?: string } | null)?.message ?? String(error);
@@ -92,17 +93,14 @@ export async function calcularCostoVentaActual(
   const { data: items, error: errItems } = await leerPorIds<ItemConCosto>(ventaIds, (lote, a, b) =>
     supabase
       .from("venta_items")
-      .select("cantidad, productos!inner(costo)")
+      .select("cantidad, es_granel, productos!inner(costo, peso_gramos)")
       .in("venta_id", lote)
       .order("id")
       .range(a, b) as unknown as PromiseLike<{ data: ItemConCosto[] | null; error: unknown }>
   );
   if (errItems) console.error("[contabilidad] Error consultando venta_items para COGS ground truth:", mensaje(errItems));
 
-  const costoVentas = (items ?? []).reduce((sum, item) => {
-    const costo = item.productos?.costo ?? 0;
-    return sum + (Number(item.cantidad) || 0) * Number(costo);
-  }, 0);
+  const costoVentas = (items ?? []).reduce((sum, item) => sum + costoLinea(item.cantidad, item.es_granel, item.productos), 0);
 
   const { data: notas, error: errNotas } = await leerPaginas<{ id: string }>((a, b) =>
     supabase
@@ -124,7 +122,7 @@ export async function calcularCostoVentaActual(
   const { data: ncItems, error: errNcItems } = await leerPorIds<DevueltoConCosto>(notaIds, (lote, a, b) =>
     supabase
       .from("nota_credito_items")
-      .select("cantidad_devuelta, productos!inner(costo)")
+      .select("cantidad_devuelta, productos!inner(costo, peso_gramos), venta_items!inner(es_granel)")
       .in("nota_credito_id", lote)
       .eq("restituir_stock", true)
       .order("id")
@@ -132,10 +130,10 @@ export async function calcularCostoVentaActual(
   );
   if (errNcItems) console.error("[contabilidad] Error consultando nota_credito_items para COGS ground truth:", mensaje(errNcItems));
 
-  const costoDevuelto = (ncItems ?? []).reduce((sum, item) => {
-    const costo = item.productos?.costo ?? 0;
-    return sum + (Number(item.cantidad_devuelta) || 0) * Number(costo);
-  }, 0);
+  const costoDevuelto = (ncItems ?? []).reduce(
+    (sum, item) => sum + costoLinea(item.cantidad_devuelta, item.venta_items.es_granel, item.productos),
+    0
+  );
 
   // Sin clamp a 0: el netting del fallback de journal_detail tampoco clampea
   // (cogsDebits - cogsCredits puede ser negativo en períodos donde las

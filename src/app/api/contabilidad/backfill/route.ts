@@ -2,6 +2,7 @@ import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { createServiceClient } from "@/lib/supabase";
+import { costoLinea, type ProductoCosto } from "@/lib/granel";
 import { leerPaginas } from "@/lib/reports/paginas";
 import { crearAsiento, lineasVentaPagos, lineasVentaCOGS, lineasNotaCredito, lineasNotaCreditoCOGS, lineasCompra, lineasPagoProveedor, lineasLiquidacionCanal } from "@/lib/contabilidad/generador-asientos";
 import { extraerIva } from "@/lib/tax";
@@ -398,15 +399,15 @@ async function calcularCostoTotalVenta(ventaId: string): Promise<number> {
   const supabase = createServiceClient();
   const { data: items } = await supabase
     .from("venta_items")
-    .select("cantidad, productos!inner(costo)")
+    .select("cantidad, es_granel, productos!inner(costo, peso_gramos)")
     .eq("venta_id", ventaId);
 
   if (!items) return 0;
 
-  return items.reduce((sum, item) => {
-    const costo = (item.productos as unknown as { costo: number }).costo ?? 0;
-    return sum + (item.cantidad * Number(costo));
-  }, 0);
+  // Pesos enteros, como el asiento que crea POST /api/ventas.
+  return Math.round(
+    items.reduce((sum, item) => sum + costoLinea(item.cantidad, item.es_granel, item.productos as unknown as ProductoCosto), 0)
+  );
 }
 
 // Costo a revertir por una nota de crédito: solo los ítems con
@@ -416,7 +417,7 @@ async function calcularCostoTotalNc(ncId: string): Promise<number> {
   const supabase = createServiceClient();
   const { data: items } = await supabase
     .from("nota_credito_items")
-    .select("cantidad_devuelta, restituir_stock, productos!inner(costo)")
+    .select("cantidad_devuelta, restituir_stock, productos!inner(costo, peso_gramos), venta_items!inner(es_granel)")
     .eq("nota_credito_id", ncId)
     .eq("restituir_stock", true);
 
@@ -424,8 +425,8 @@ async function calcularCostoTotalNc(ncId: string): Promise<number> {
 
   return Math.round(
     items.reduce((sum, item) => {
-      const costo = (item.productos as unknown as { costo: number }).costo ?? 0;
-      return sum + (item.cantidad_devuelta * Number(costo));
+      const { es_granel } = item.venta_items as unknown as { es_granel: boolean };
+      return sum + costoLinea(item.cantidad_devuelta, es_granel, item.productos as unknown as ProductoCosto);
     }, 0)
   );
 }

@@ -114,3 +114,19 @@ export function montoDevolucionGranel(
   const hasta = antes + Math.round(cantidad * 1000);
   return total > 0 ? Math.round((cobrado * hasta) / total) - Math.round((cobrado * antes) / total) : 0;
 }
+
+// ── Costo de una línea vendida o devuelta ────────────────────────────────────
+// productos.costo es por saco/unidad. A granel la cantidad viene en kg y cuesta
+// la proporción del saco; kg × costo cobraba un saco entero por cada kilo. Misma
+// regla que POST /api/ventas y las RPC (sin peso del saco → 0).
+export interface ProductoCosto {
+  costo: number | null;
+  peso_gramos: number | null;
+}
+
+export function costoLinea(cantidad: number, esGranel: boolean, producto: ProductoCosto | null): number {
+  const costo = Number(producto?.costo ?? 0);
+  if (!esGranel) return (Number(cantidad) || 0) * costo;
+  const peso = Number(producto?.peso_gramos ?? 0);
+  return peso > 0 ? (Math.round(Number(cantidad) * 1000) / peso) * costo : 0;
+}

@@ -206,7 +206,7 @@ describe("GET /api/contabilidad/cierre-mes/preview", () => {
           }); // venta_items con costo (de las ventas sin COGS)
           return createChain({
             data: [
-              { cantidad_devuelta: 1, restituir_stock: true, productos: { costo: 2500 } },
+              { cantidad_devuelta: 1, restituir_stock: true, productos: { costo: 2500 }, venta_items: { es_granel: false } },
             ],
             error: null,
           }); // devoluciones restituidas
@@ -263,7 +263,7 @@ describe("GET /api/contabilidad/cierre-mes/preview", () => {
           }); // venta_items
           return createChain({
             data: [
-              { cantidad_devuelta: 3, restituir_stock: true, productos: { costo: 2000 } },
+              { cantidad_devuelta: 3, restituir_stock: true, productos: { costo: 2000 }, venta_items: { es_granel: false } },
             ],
             error: null,
           }); // devolución total restituida

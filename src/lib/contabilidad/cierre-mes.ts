@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase";
+import { costoLinea, type ProductoCosto } from "@/lib/granel";
 import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
 import { rangoPeriodo } from "./estado-resultado";
 import { leerAsientos } from "./lecturas";
@@ -17,8 +18,8 @@ export type CierreMesPreview = {
 };
 
 type SupabaseClient = ReturnType<typeof createServiceClient>;
-type ItemConCosto = { id: string; cantidad: number; productos: { costo: number } };
-type DevueltoConCosto = { cantidad_devuelta: number; productos: { costo: number } };
+type ItemConCosto = { id: string; cantidad: number; es_granel: boolean; productos: ProductoCosto };
+type DevueltoConCosto = { cantidad_devuelta: number; productos: ProductoCosto; venta_items: { es_granel: boolean } };
 
 // El cierre crea un asiento que no se puede deshacer: si una lectura falla se
 // aborta. Tratarla como "sin filas" haría pasar por faltante un costo ya
@@ -121,16 +122,13 @@ export async function computeCierrePreview(
         const items = exigir(await leerPorIds<ItemConCosto>(ventaIdsSinCogs, (lote, a, b) =>
           supabase
             .from("venta_items")
-            .select("id, cantidad, productos!inner(costo)")
+            .select("id, cantidad, es_granel, productos!inner(costo, peso_gramos)")
             .in("venta_id", lote)
             .order("id")
             .range(a, b) as unknown as PromiseLike<{ data: ItemConCosto[] | null; error: unknown }>
         ), "los ítems vendidos");
 
-        cogsEstimado = items.reduce((s, item) => {
-          const costo = item.productos.costo ?? 0;
-          return s + (item.cantidad * Number(costo));
-        }, 0);
+        cogsEstimado = items.reduce((s, item) => s + costoLinea(item.cantidad, item.es_granel, item.productos), 0);
 
         const itemIds = items.map((i) => i.id);
 
@@ -138,17 +136,17 @@ export async function computeCierrePreview(
           const devoluciones = exigir(await leerPorIds<DevueltoConCosto>(itemIds, (lote, a, b) =>
             supabase
               .from("nota_credito_items")
-              .select("cantidad_devuelta, restituir_stock, productos!inner(costo)")
+              .select("cantidad_devuelta, restituir_stock, productos!inner(costo, peso_gramos), venta_items!inner(es_granel)")
               .in("venta_item_id", lote)
               .eq("restituir_stock", true)
               .order("id")
               .range(a, b) as unknown as PromiseLike<{ data: DevueltoConCosto[] | null; error: unknown }>
           ), "las devoluciones");
 
-          const cogsDevuelto = devoluciones.reduce((s, d) => {
-            const costo = d.productos.costo ?? 0;
-            return s + (d.cantidad_devuelta * Number(costo));
-          }, 0);
+          const cogsDevuelto = devoluciones.reduce(
+            (s, d) => s + costoLinea(d.cantidad_devuelta, d.venta_items.es_granel, d.productos),
+            0
+          );
 
           // Clamp a 0: a diferencia del Estado de Resultado (estado-resultado.ts,
           // que deliberadamente NO clampea para reflejar COGS neto negativo real

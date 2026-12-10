@@ -143,7 +143,7 @@ function makeDb(overrides: {
         order: jest.fn().mockReturnThis(),
         range: jest.fn().mockResolvedValue({
           data: cogsDevuelto > 0
-            ? [{ cantidad_devuelta: 1, productos: { costo: cogsDevuelto } }]
+            ? [{ cantidad_devuelta: 1, productos: { costo: cogsDevuelto }, venta_items: { es_granel: false } }]
             : [],
           error: null,
         }),
