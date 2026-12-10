@@ -87,7 +87,9 @@ function makeDb(overrides: {
         eq: jest.fn().mockReturnThis(),
         neq: jest.fn().mockReturnThis(),
         gte: jest.fn().mockReturnThis(),
-        lte: jest.fn().mockResolvedValue({
+        lt: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockResolvedValue({
           data: Array.from({ length: ventasActivas }, (_, i) => ({ id: `venta-${i + 1}` })),
           error: null,
         }),
@@ -97,7 +99,9 @@ function makeDb(overrides: {
     if (table === "venta_items") {
       return {
         select: jest.fn().mockReturnThis(),
-        in: jest.fn().mockResolvedValue({
+        in: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockResolvedValue({
           data: cogsVentas > 0 ? [{ cantidad: 2, productos: { costo: cogsVentas / 2 } }] : [],
           error: null,
         }),
@@ -118,7 +122,9 @@ function makeDb(overrides: {
           return chain;
         }),
         gte: jest.fn().mockReturnThis(),
-        lte: jest.fn().mockImplementation(() =>
+        lt: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockImplementation(() =>
           Promise.resolve({
             data: cogsDevuelto > 0 && (!ncVentaAnulada || !filtroVentaAnulada) ? [{ id: "nc-1" }] : [],
             error: null,
@@ -133,7 +139,9 @@ function makeDb(overrides: {
       return {
         select: jest.fn().mockReturnThis(),
         in: jest.fn().mockReturnThis(),
-        eq: jest.fn().mockResolvedValue({
+        eq: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockResolvedValue({
           data: cogsDevuelto > 0
             ? [{ cantidad_devuelta: 1, productos: { costo: cogsDevuelto } }]
             : [],
@@ -142,31 +150,15 @@ function makeDb(overrides: {
       };
     }
 
-    if (table === "journal_entries") {
-      if (overrides.emptyEntries) {
-        return {
-          select: jest.fn().mockReturnThis(),
-          eq: jest.fn().mockReturnThis(),
-          gte: jest.fn().mockReturnThis(),
-          lte: jest.fn().mockResolvedValue({ data: [], error: null }),
-        };
-      }
+    if (table === "journal_detail") {
       return {
         select: jest.fn().mockReturnThis(),
         eq: jest.fn().mockReturnThis(),
         gte: jest.fn().mockReturnThis(),
-        lte: jest.fn().mockResolvedValue({
-          data: [{ id: "je-1" }, { id: "je-2" }],
-          error: null,
-        }),
-      };
-    }
-
-    if (table === "journal_detail") {
-      return {
-        select: jest.fn().mockReturnThis(),
-        in: jest.fn().mockResolvedValue(
-          overrides.detalleResult ?? {
+        lte: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockResolvedValue(
+          overrides.emptyEntries ? { data: [], error: null } : overrides.detalleResult ?? {
             data: [
               { cuenta_codigo: "410101", debito: 0, credito: 100000 },
               { cuenta_codigo: "510101", debito: 60000, credito: 0 },

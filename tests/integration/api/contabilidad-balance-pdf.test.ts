@@ -27,19 +27,13 @@ function setupMocks() {
     single: jest.fn().mockResolvedValue({ data: { name: "Test Store", rut: "12.345.678-9" }, error: null }),
   };
 
-  const entriesChain = {
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    lte: jest.fn().mockReturnThis(),
-    gte: jest.fn().mockResolvedValue({ data: [
-      { id: "e1", fecha: "2026-04-15", total_debito: 11900, total_credito: 11900 },
-      { id: "e2", fecha: "2026-04-20", total_debito: 5950, total_credito: 5950 },
-    ], error: null }),
-  };
-
   const detailChain = {
     select: jest.fn().mockReturnThis(),
-    in: jest.fn().mockResolvedValue({ data: [
+    eq: jest.fn().mockReturnThis(),
+    gte: jest.fn().mockReturnThis(),
+    lte: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockResolvedValue({ data: [
       { cuenta_codigo: "110101", cuenta_nombre: "Caja", cuenta_tipo: "Activo", debito: 10000, credito: 0 },
       { cuenta_codigo: "210501", cuenta_nombre: "IVA", cuenta_tipo: "Pasivo", debito: 1900, credito: 0 },
       { cuenta_codigo: "410101", cuenta_nombre: "Ventas", cuenta_tipo: "Ingreso", debito: 0, credito: 11900 },
@@ -51,7 +45,6 @@ function setupMocks() {
     from: jest.fn((table: string) => {
       callCount++;
       if (table === "stores") return storeChain;
-      if (table === "journal_entries") return entriesChain;
       if (table === "journal_detail") return detailChain;
       return {
         select: jest.fn().mockReturnThis(),

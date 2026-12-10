@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { leerLineas } from "@/lib/contabilidad/lecturas";
 import { generarHtmlBalancePrueba } from "@/lib/contabilidad/html-balance-prueba";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
@@ -19,30 +20,18 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const fecha = req.nextUrl.searchParams.get("fecha") ?? hoyNegocioISO();
   const desde = req.nextUrl.searchParams.get("desde") ?? "1970-01-01";
 
-  const [{ data: store }, { data: entries, error }] = await Promise.all([
+  const [{ data: store }, { data: detalles, error }] = await Promise.all([
     supabase.from("stores").select("name, rut").eq("id", store_id).single(),
-    supabase
-      .from("journal_entries")
-      .select("id, fecha, total_debito, total_credito")
-      .eq("store_id", store_id)
-      .lte("fecha", fecha)
-      .gte("fecha", desde),
+    leerLineas(supabase, store_id, desde, fecha),
   ]);
 
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
-  const entryIds = (entries ?? []).map((e) => e.id);
-
   let cuentas: Array<{ codigo: string; nombre: string; tipo: string; debitos: number; creditos: number; saldo: number }> = [];
 
-  if (entryIds.length > 0) {
-    const { data: detalles } = await supabase
-      .from("journal_detail")
-      .select("cuenta_codigo, cuenta_nombre, cuenta_tipo, debito, credito")
-      .in("journal_entry_id", entryIds);
-
+  if (detalles && detalles.length > 0) {
     const cuentaMap: Record<string, { codigo: string; nombre: string; tipo: string; debitos: number; creditos: number }> = {};
-    for (const d of detalles ?? []) {
+    for (const d of detalles) {
       if (!cuentaMap[d.cuenta_codigo]) {
         cuentaMap[d.cuenta_codigo] = { codigo: d.cuenta_codigo, nombre: d.cuenta_nombre, tipo: getCuentaTipo(d.cuenta_codigo, d.cuenta_tipo ?? ""), debitos: 0, creditos: 0 };
       }

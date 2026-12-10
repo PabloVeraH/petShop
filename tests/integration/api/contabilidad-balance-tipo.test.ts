@@ -28,24 +28,17 @@ function setupMocks(detalleOverrides: Array<{
 }>) {
   (authModule.getStoreId as jest.Mock).mockResolvedValue({ storeId: mockStoreId });
 
-  const entriesChain = {
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    lte: jest.fn().mockReturnThis(),
-    gte: jest.fn().mockResolvedValue({ data: [
-      { id: "e1", fecha: "2026-04-15", total_debito: 11900, total_credito: 11900 },
-      { id: "e2", fecha: "2026-04-20", total_debito: 5950, total_credito: 5950 },
-    ], error: null }),
-  };
-
   const detailChain = {
     select: jest.fn().mockReturnThis(),
-    in: jest.fn().mockResolvedValue({ data: detalleOverrides, error: null }),
+    eq: jest.fn().mockReturnThis(),
+    gte: jest.fn().mockReturnThis(),
+    lte: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockResolvedValue({ data: detalleOverrides, error: null }),
   };
 
   (supabaseModule.createServiceClient as jest.Mock).mockReturnValue({
     from: jest.fn((table: string) => {
-      if (table === "journal_entries") return entriesChain;
       if (table === "journal_detail") return detailChain;
       return {
         select: jest.fn().mockReturnThis(),

@@ -41,6 +41,7 @@
  * CP-37  El modal muestra un campo "Fecha del aporte" precargado
  * CP-38  Envío válido incluye la fecha del aporte en el body del POST
  * CP-39  REGRESIÓN (ticket 6a77ed665c4d8a8c726111ac) — 409 de período cerrado muestra mensaje accionable sin cerrar el modal
+ * CP-40  REGRESIÓN — un informe que falla (500) muestra un aviso en cada tab, no montos en $0
  */
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -866,6 +867,23 @@ describe("ContabilidadPage — aclaración visual de período (CP-25 a CP-28)", 
       asientos: [],
       resumen: { total_asientos: 5, total_debitos: 50000, total_creditos: 50000, balanceado: true },
     };
+  });
+
+  it.each([
+    ["Libro Diario", "libro-diario", /Sin asientos en este período/i],
+    ["Balance de Comprobación", "balance-prueba", /Sin movimientos registrados/i],
+    ["Estado de Resultado", "estado-resultado", /Total Ingresos/i],
+  ])("CP-40: REGRESIÓN — si falla %s se avisa en vez de mostrar el informe vacío", async (tab, ruta, textoVacio) => {
+    (global.fetch as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve(String(url).includes(ruta)
+        ? { ok: false, status: 500, json: async () => ({ error: "Error interno del servidor" }) }
+        : { ok: true, status: 200, json: async () => mockLibroDiarioResponse })
+    );
+    render(<ContabilidadPage />, { wrapper: makeWrapper() });
+    fireEvent.click(screen.getByRole("button", { name: tab }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No se pudo cargar el informe/i);
+    expect(screen.queryByText(textoVacio)).not.toBeInTheDocument();
   });
 
   it("CP-25: subtítulo descriptivo cambia al navegar entre tabs (período vs acumulado)", async () => {

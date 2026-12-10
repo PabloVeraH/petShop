@@ -81,6 +81,22 @@ type BackfillResult = {
   detalle_errores: string[];
 };
 
+// Un informe que no se pudo leer se avisa: mostrar la respuesta de error como
+// datos dejaba todos los montos en $0.
+async function leerInforme(url: string) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("No se pudo cargar el informe");
+  return r.json();
+}
+
+function ErrorInforme() {
+  return (
+    <div role="alert" className="text-center py-12 text-red-600">
+      No se pudo cargar el informe. Recarga la página para intentarlo de nuevo.
+    </div>
+  );
+}
+
 export default function ContabilidadPage() {
   const hoy = new Date();
   const [año, setAño] = useState(String(hoy.getFullYear()));
@@ -112,29 +128,28 @@ export default function ContabilidadPage() {
 
   const params = mes ? `mes=${Number(mes)}&año=${año}` : `año=${año}`;
 
-  const { data: libro, isLoading: loadingLibro } = useQuery<LibroDiarioResumen>({
+  const { data: libro, isLoading: loadingLibro, isError: errorLibro } = useQuery<LibroDiarioResumen>({
     queryKey: ["libro-diario", año, mes, canal],
     queryFn: () => {
       const url = `/api/contabilidad/libro-diario?mes=${Number(mes)}&año=${año}${canal ? `&canal=${canal}` : ""}`;
-      return fetch(url).then((r) => r.json());
+      return leerInforme(url);
     },
   });
 
-  const { data: balance, isLoading: loadingBalance } = useQuery({
+  const { data: balance, isLoading: loadingBalance, isError: errorBalance } = useQuery({
     queryKey: ["balance-prueba", año, mes],
     queryFn: () => {
       const hasta = mes
         ? `${año}-${mes.padStart(2, "0")}-${new Date(Number(año), Number(mes), 0).getDate()}`
         : `${año}-12-31`;
-      return fetch(`/api/contabilidad/balance-prueba?fecha=${hasta}`).then((r) => r.json());
+      return leerInforme(`/api/contabilidad/balance-prueba?fecha=${hasta}`);
     },
     enabled: tab === "balance",
   });
 
-  const { data: resultado, isLoading: loadingResultado } = useQuery({
+  const { data: resultado, isLoading: loadingResultado, isError: errorResultado } = useQuery({
     queryKey: ["estado-resultado", año, mes],
-    queryFn: () =>
-      fetch(`/api/contabilidad/estado-resultado?${params}`).then((r) => r.json()),
+    queryFn: () => leerInforme(`/api/contabilidad/estado-resultado?${params}`),
     enabled: tab === "resultado",
   });
 
@@ -443,6 +458,8 @@ export default function ContabilidadPage() {
         <div className="space-y-4">
           {loadingLibro ? (
             <div className="text-center py-12 text-gray-400">Cargando asientos...</div>
+          ) : errorLibro ? (
+            <ErrorInforme />
           ) : (
             <>
               {/* Resumen */}
@@ -570,6 +587,8 @@ export default function ContabilidadPage() {
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
           {loadingBalance ? (
             <div className="text-center py-12 text-gray-400">Calculando balance...</div>
+          ) : errorBalance ? (
+            <ErrorInforme />
           ) : !balance?.cuentas?.length ? (
             <div className="text-center py-16 text-gray-400">
               <p className="font-medium">Sin movimientos registrados</p>
@@ -627,6 +646,8 @@ export default function ContabilidadPage() {
         <div className="max-w-2xl">
           {loadingResultado ? (
             <div className="text-center py-12 text-gray-400">Calculando...</div>
+          ) : errorResultado ? (
+            <ErrorInforme />
           ) : resultado && (
             <div className="bg-white rounded-lg border border-gray-200 p-6 space-y-6">
               <div className="text-center border-b pb-4">

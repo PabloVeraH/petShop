@@ -1,9 +1,28 @@
 import { createServiceClient } from "@/lib/supabase";
+import { inicioDiaNegocio, sumarDiasISO } from "@/lib/dates";
+import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
+import { leerLineas } from "./lecturas";
 import { CUENTAS } from "./types";
 
 const INGRESOS_CODIGOS = [CUENTAS.VENTAS.codigo];
 const DEVOLUCIONES_CODIGOS = [CUENTAS.DEVOLUCIONES.codigo];
 const COGS_CODIGOS = [CUENTAS.COGS.codigo];
+
+type ItemConCosto = { cantidad: number; productos: { costo: number } | null };
+type DevueltoConCosto = { cantidad_devuelta: number; productos: { costo: number } | null };
+
+// leerPaginas entrega el error de Supabase como unknown.
+const mensaje = (error: unknown) => (error as { message?: string } | null)?.message ?? String(error);
+
+// Días [desde, hasta] de Chile como rango [inicio, fin) sobre created_at.
+// Comparar created_at con la fecha sola (<= "2026-11-30") dejaba fuera todo el
+// último día del período, que los asientos sí incluyen.
+export function rangoPeriodo(desde: string, hasta: string) {
+  return {
+    inicio: inicioDiaNegocio(desde).toISOString(),
+    fin: inicioDiaNegocio(sumarDiasISO(hasta, 1)).toISOString(),
+  };
+}
 
 export interface DatosEstadoResultado {
   ventaProductos: number;
@@ -52,50 +71,69 @@ export async function calcularCostoVentaActual(
   // null → COGS 0 → fallback a journal_detail sin señal). Se loguea el error
   // para que una regresión de ground truth no quede invisible, sin cambiar el
   // comportamiento: el reporte sigue cayendo al fallback en vez de romper.
-  const { data: ventas, error: errVentas } = await supabase
-    .from("ventas")
-    .select("id")
-    .eq("store_id", store_id)
-    .neq("estado", "anulada")
-    .gte("created_at", desde)
-    .lte("created_at", hasta);
-  if (errVentas) console.error("[contabilidad] Error consultando ventas para COGS ground truth:", errVentas.message);
+  const { inicio, fin } = rangoPeriodo(desde, hasta);
+  const { data: ventas, error: errVentas } = await leerPaginas<{ id: string }>((a, b) =>
+    supabase
+      .from("ventas")
+      .select("id")
+      .eq("store_id", store_id)
+      .neq("estado", "anulada")
+      .gte("created_at", inicio)
+      .lt("created_at", fin)
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
+  if (errVentas) console.error("[contabilidad] Error consultando ventas para COGS ground truth:", mensaje(errVentas));
 
   const ventaIds = (ventas ?? []).map((v) => v.id);
   if (ventaIds.length === 0) return 0;
 
-  const { data: items, error: errItems } = await supabase
-    .from("venta_items")
-    .select("cantidad, productos!inner(costo)")
-    .in("venta_id", ventaIds);
-  if (errItems) console.error("[contabilidad] Error consultando venta_items para COGS ground truth:", errItems.message);
+  const { data: items, error: errItems } = await leerPorIds<ItemConCosto>(ventaIds, (lote, a, b) =>
+    supabase
+      .from("venta_items")
+      .select("cantidad, productos!inner(costo)")
+      .in("venta_id", lote)
+      .order("id")
+      .range(a, b) as unknown as PromiseLike<{ data: ItemConCosto[] | null; error: unknown }>
+  );
+  if (errItems) console.error("[contabilidad] Error consultando venta_items para COGS ground truth:", mensaje(errItems));
 
   const costoVentas = (items ?? []).reduce((sum, item) => {
-    const costo = (item.productos as unknown as { costo: number } | null)?.costo ?? 0;
+    const costo = item.productos?.costo ?? 0;
     return sum + (Number(item.cantidad) || 0) * Number(costo);
   }, 0);
 
-  const { data: notas, error: errNotas } = await supabase
-    .from("notas_credito")
-    .select("id, ventas!inner(estado)")
-    .eq("store_id", store_id)
-    .neq("ventas.estado", "anulada")
-    .gte("created_at", desde)
-    .lte("created_at", hasta);
-  if (errNotas) console.error("[contabilidad] Error consultando notas_credito para COGS ground truth:", errNotas.message);
+  const { data: notas, error: errNotas } = await leerPaginas<{ id: string }>((a, b) =>
+    supabase
+      .from("notas_credito")
+      .select("id, ventas!inner(estado)")
+      .eq("store_id", store_id)
+      .neq("ventas.estado", "anulada")
+      .gte("created_at", inicio)
+      .lt("created_at", fin)
+      .order("created_at")
+      .order("id")
+      .range(a, b)
+  );
+  if (errNotas) console.error("[contabilidad] Error consultando notas_credito para COGS ground truth:", mensaje(errNotas));
 
   const notaIds = (notas ?? []).map((n) => n.id);
   if (notaIds.length === 0) return costoVentas;
 
-  const { data: ncItems, error: errNcItems } = await supabase
-    .from("nota_credito_items")
-    .select("cantidad_devuelta, productos!inner(costo)")
-    .in("nota_credito_id", notaIds)
-    .eq("restituir_stock", true);
-  if (errNcItems) console.error("[contabilidad] Error consultando nota_credito_items para COGS ground truth:", errNcItems.message);
+  const { data: ncItems, error: errNcItems } = await leerPorIds<DevueltoConCosto>(notaIds, (lote, a, b) =>
+    supabase
+      .from("nota_credito_items")
+      .select("cantidad_devuelta, productos!inner(costo)")
+      .in("nota_credito_id", lote)
+      .eq("restituir_stock", true)
+      .order("id")
+      .range(a, b) as unknown as PromiseLike<{ data: DevueltoConCosto[] | null; error: unknown }>
+  );
+  if (errNcItems) console.error("[contabilidad] Error consultando nota_credito_items para COGS ground truth:", mensaje(errNcItems));
 
   const costoDevuelto = (ncItems ?? []).reduce((sum, item) => {
-    const costo = (item.productos as unknown as { costo: number } | null)?.costo ?? 0;
+    const costo = item.productos?.costo ?? 0;
     return sum + (Number(item.cantidad_devuelta) || 0) * Number(costo);
   }, 0);
 
@@ -120,26 +158,19 @@ export async function calcularDatosEstadoResultado(
 ): Promise<DatosEstadoResultado> {
   let costoVenta = await calcularCostoVentaActual(supabase, store_id, desde, hasta);
 
-  const { data: entries } = await supabase
-    .from("journal_entries")
-    .select("id")
-    .eq("store_id", store_id)
-    .gte("fecha", desde)
-    .lte("fecha", hasta);
-
-  const entryIds = (entries ?? []).map((e) => e.id);
+  // Sin las líneas no hay ingresos que informar: se lanza (el endpoint responde
+  // 500) en vez de mostrar $0 como si no hubiera ventas.
+  const { data: detalles, error } = await leerLineas(supabase, store_id, desde, hasta);
+  if (error || !detalles) {
+    throw new Error(`[contabilidad] No se pudieron leer los asientos del período: ${mensaje(error)}`);
+  }
 
   let ventaProductos = 0;
   let devoluciones = 0;
 
-  if (entryIds.length > 0) {
-    const { data: detalles } = await supabase
-      .from("journal_detail")
-      .select("cuenta_codigo, debito, credito")
-      .in("journal_entry_id", entryIds);
-
+  if (detalles.length > 0) {
     const sumCuenta = (codigos: string[], campo: "debito" | "credito") =>
-      (detalles ?? [])
+      detalles
         .filter((d) => codigos.includes(d.cuenta_codigo))
         .reduce((s, d) => s + Number(d[campo] ?? 0), 0);
 

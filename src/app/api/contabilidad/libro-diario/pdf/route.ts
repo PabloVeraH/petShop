@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { agruparLineas, leerAsientos, leerLineas } from "@/lib/contabilidad/lecturas";
 import { generarHtmlLibroDiario } from "@/lib/contabilidad/html-libro-diario";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio, hoyNegocioISO } from "@/lib/dates";
@@ -42,45 +43,16 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     periodo = año;
   }
 
-  const [{ data: store }, { data: entries, error }] = await Promise.all([
+  const [{ data: store }, { data: entries, error: errAsientos }, { data: lineas, error: errLineas }] = await Promise.all([
     supabase.from("stores").select("name, rut").eq("id", store_id).single(),
-    supabase
-      .from("journal_entries")
-      .select("id, numero_asiento, fecha, tipo_movimiento, referencia_numero, descripcion, total_debito, total_credito, esta_balanceado")
-      .eq("store_id", store_id)
-      .gte("fecha", desde)
-      .lte("fecha", hasta)
-      .order("numero_asiento", { ascending: true }),
+    leerAsientos(supabase, store_id, desde, hasta),
+    leerLineas(supabase, store_id, desde, hasta),
   ]);
 
-  if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
+  if (errAsientos || errLineas) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
-  const entryIds = (entries ?? []).map((e) => e.id);
-  const detalleMap: Record<string, unknown[]> = {};
-
-  if (entryIds.length > 0) {
-    const { data: detalles } = await supabase
-      .from("journal_detail")
-      .select("journal_entry_id, numero_linea, cuenta_codigo, cuenta_nombre, debito, credito, descripcion_linea")
-      .in("journal_entry_id", entryIds)
-      .order("numero_linea");
-
-    for (const d of detalles ?? []) {
-      if (!detalleMap[d.journal_entry_id]) detalleMap[d.journal_entry_id] = [];
-      detalleMap[d.journal_entry_id].push(d);
-    }
-  }
-
-  const asientos = (entries ?? []).map((e) => ({
-    ...e,
-    detalles: (detalleMap[e.id] ?? []) as Array<{
-      cuenta_codigo: string;
-      cuenta_nombre: string;
-      debito: number;
-      credito: number;
-      descripcion_linea?: string;
-    }>,
-  }));
+  const lineasPorAsiento = agruparLineas(lineas ?? []);
+  const asientos = (entries ?? []).map((e) => ({ ...e, detalles: lineasPorAsiento.get(e.id) ?? [] }));
 
   const totalDebitos = asientos.reduce((s, e) => s + Number(e.total_debito), 0);
   const totalCreditos = asientos.reduce((s, e) => s + Number(e.total_credito), 0);

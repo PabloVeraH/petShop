@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { leerAsientos } from "@/lib/contabilidad/lecturas";
 import { generarExcelLibroDiario } from "@/lib/contabilidad/excel-generator";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio } from "@/lib/dates";
@@ -38,13 +39,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   const [{ data: store }, { data: entries, error }] = await Promise.all([
     supabase.from("stores").select("name, rut").eq("id", store_id).single(),
-    supabase
-      .from("journal_entries")
-      .select("numero_asiento, fecha, tipo_movimiento, descripcion, referencia_numero, total_debito, total_credito, esta_balanceado")
-      .eq("store_id", store_id)
-      .gte("fecha", desde)
-      .lte("fecha", hasta)
-      .order("numero_asiento", { ascending: true }),
+    leerAsientos(supabase, store_id, desde, hasta),
   ]);
 
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });

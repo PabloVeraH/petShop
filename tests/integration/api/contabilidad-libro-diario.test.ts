@@ -82,8 +82,7 @@ function makeDb(options: {
     expectCanalEq,
   } = options;
 
-  const mockOrder = jest.fn();
-  mockOrder.mockResolvedValue(
+  const mockRange = jest.fn().mockResolvedValue(
     journalError
       ? { data: null, error: new Error("DB error"), count: null }
       : { data: entries, error: null, count: dbCount }
@@ -97,8 +96,9 @@ function makeDb(options: {
   const mockEq  = jest.fn(self);
   const mockGte = jest.fn(self);
   const mockLte = jest.fn(self);
+  const mockOrder = jest.fn(self);
 
-  Object.assign(chainable, { eq: mockEq, gte: mockGte, lte: mockLte, order: mockOrder });
+  Object.assign(chainable, { eq: mockEq, gte: mockGte, lte: mockLte, order: mockOrder, range: mockRange });
 
   const mockSelect = jest.fn().mockReturnValue(chainable);
 
@@ -119,8 +119,11 @@ function makeDb(options: {
     if (table === "journal_detail") {
       return {
         select: jest.fn().mockReturnThis(),
-        in: jest.fn().mockReturnThis(),
-        order: jest.fn().mockResolvedValue({ data: [], error: null }),
+        eq: jest.fn().mockReturnThis(),
+        gte: jest.fn().mockReturnThis(),
+        lte: jest.fn().mockReturnThis(),
+        order: jest.fn().mockReturnThis(),
+        range: jest.fn().mockResolvedValue({ data: [], error: null }),
       };
     }
     return {
@@ -130,7 +133,7 @@ function makeDb(options: {
     };
   });
 
-  return { from: mockFrom, _mockOrder: mockOrder, _mockSelect: mockSelect };
+  return { from: mockFrom, _mockEq: mockEq };
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -155,8 +158,8 @@ describe("GET /api/contabilidad/libro-diario", () => {
   //
   // Históricamente se usaba dbCount para protegerse contra truncación silenciosa
   // de PostgREST (max-rows). Sin embargo, dbCount puede subreportar asientos en
-  // algunos casos (ej: reportado 43 vs 78 reales). Como no hay paginación (.range()),
-  // asientos.length es la fuente exacta y más confiable.
+  // algunos casos (ej: reportado 43 vs 78 reales). Se leen todas las páginas
+  // (I-853), así que asientos.length es la fuente exacta y más confiable.
   it(
     "I-LD-02: REGRESIÓN — total_asientos usa asientos.length, no el dbCount de Supabase",
     async () => {
@@ -218,11 +221,7 @@ describe("GET /api/contabilidad/libro-diario", () => {
     const res = await GET(makeRequest({ mes: "6", año: "2026", canal: "rappi" }));
     expect(res.status).toBe(200);
 
-    // Verificar que select fue llamado con count: "exact"
-    expect(db._mockSelect).toHaveBeenCalledWith(
-      expect.any(String),
-      { count: "exact" }
-    );
+    expect(db._mockEq).toHaveBeenCalledWith("canal", "rappi");
   });
 
   // I-LD-06

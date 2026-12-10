@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { agruparLineas, leerAsientos, leerLineas } from "@/lib/contabilidad/lecturas";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio, hoyNegocioISO } from "@/lib/dates";
 
@@ -48,41 +49,15 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     .eq("id", store_id)
     .single();
 
-  let query = supabase
-    .from("journal_entries")
-    .select("id, numero_asiento, fecha, tipo_movimiento, canal, referencia_numero, descripcion, total_debito, total_credito, esta_balanceado", { count: "exact" })
-    .eq("store_id", store_id)
-    .gte("fecha", desde)
-    .lte("fecha", hasta);
+  const [{ data: entries, error: errAsientos }, { data: lineas, error: errLineas }] = await Promise.all([
+    leerAsientos(supabase, store_id, desde, hasta, canal),
+    leerLineas(supabase, store_id, desde, hasta),
+  ]);
 
-  if (canal) {
-    query = query.eq("canal", canal);
-  }
+  if (errAsientos || errLineas) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
-  const { data: entries, error } = await query.order("numero_asiento", { ascending: true });
-
-  if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
-
-  const entryIds = (entries ?? []).map((e) => e.id);
-  const detalleMap: Record<string, unknown[]> = {};
-
-  if (entryIds.length > 0) {
-    const { data: detalles } = await supabase
-      .from("journal_detail")
-      .select("journal_entry_id, numero_linea, cuenta_codigo, cuenta_nombre, cuenta_tipo, debito, credito, descripcion_linea")
-      .in("journal_entry_id", entryIds)
-      .order("numero_linea");
-
-    for (const d of detalles ?? []) {
-      if (!detalleMap[d.journal_entry_id]) detalleMap[d.journal_entry_id] = [];
-      detalleMap[d.journal_entry_id].push(d);
-    }
-  }
-
-  const asientos = (entries ?? []).map((e) => ({
-    ...e,
-    detalles: detalleMap[e.id] ?? [],
-  }));
+  const lineasPorAsiento = agruparLineas(lineas ?? []);
+  const asientos = (entries ?? []).map((e) => ({ ...e, detalles: lineasPorAsiento.get(e.id) ?? [] }));
 
   const totalDebitos = asientos.reduce((s, e) => s + Number(e.total_debito), 0);
   const totalCreditos = asientos.reduce((s, e) => s + Number(e.total_credito), 0);
@@ -98,7 +73,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     },
     asientos,
     resumen: {
-      // Usar data.length (siempre exacto cuando no hay paginación).
+      // Usar el largo de lo leído: leerAsientos trae todas las páginas.
       // No depende de dbCount de PostgREST que puede ser incorrecto
       // cuando hay discrepancia entre el conteo y los datos reales.
       total_asientos: asientos.length,

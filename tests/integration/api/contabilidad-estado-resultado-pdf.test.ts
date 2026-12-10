@@ -32,21 +32,18 @@ function setupMocks() {
     eq: jest.fn().mockReturnThis(),
     neq: jest.fn().mockReturnThis(),
     gte: jest.fn().mockReturnThis(),
-    lte: jest.fn().mockResolvedValue({ data: [], error: null }),
-  };
-
-  const entriesChain = {
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    gte: jest.fn().mockReturnThis(),
-    lte: jest.fn().mockResolvedValue({ data: [
-      { id: "e1" },
-    ], error: null }),
+    lt: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockResolvedValue({ data: [], error: null }),
   };
 
   const detailChain = {
     select: jest.fn().mockReturnThis(),
-    in: jest.fn().mockResolvedValue({ data: [
+    eq: jest.fn().mockReturnThis(),
+    gte: jest.fn().mockReturnThis(),
+    lte: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockResolvedValue({ data: [
       { cuenta_codigo: "410101", debito: 0, credito: 1000000 },
       { cuenta_codigo: "510101", debito: 600000, credito: 0 },
     ], error: null }),
@@ -58,7 +55,6 @@ function setupMocks() {
       callCount++;
       if (table === "stores") return storeChain;
       if (table === "ventas") return ventasChain;
-      if (table === "journal_entries") return entriesChain;
       if (table === "journal_detail") return detailChain;
       return {
         select: jest.fn().mockReturnThis(),

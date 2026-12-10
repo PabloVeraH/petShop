@@ -27,3 +27,21 @@ export function enLotes<T>(lista: T[], tamano = IDS_POR_QUERY): T[][] {
   for (let i = 0; i < lista.length; i += tamano) lotes.push(lista.slice(i, i + tamano));
   return lotes;
 }
+
+// Todas las filas asociadas a una lista de ids, sin toparse con el largo de la
+// URL (lotes) ni con el tope de filas (páginas). `pagina` debe filtrar por
+// .in(columna, lote) y llevar un orden estable y .range(desde, hasta).
+export async function leerPorIds<T>(
+  ids: string[],
+  pagina: (lote: string[], desde: number, hasta: number) => PromiseLike<Respuesta<T>>
+): Promise<{ data: T[]; error: null } | { data: null; error: unknown }> {
+  const lotes = await Promise.all(
+    enLotes(ids).map((lote) => leerPaginas<T>((desde, hasta) => pagina(lote, desde, hasta)))
+  );
+  const filas: T[] = [];
+  for (const lote of lotes) {
+    if (lote.data === null) return lote;
+    filas.push(...lote.data);
+  }
+  return { data: filas, error: null };
+}

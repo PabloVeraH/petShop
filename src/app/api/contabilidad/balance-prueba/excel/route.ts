@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { leerLineas } from "@/lib/contabilidad/lecturas";
 import { generarExcelBalance } from "@/lib/contabilidad/excel-generator";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
@@ -31,41 +32,13 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   const [{ data: store }, { data: detalles, error }] = await Promise.all([
     supabase.from("stores").select("name, rut").eq("id", store_id).single(),
-    supabase
-      .from("journal_detail")
-      .select("cuenta_codigo, cuenta_nombre, cuenta_tipo, debito, credito, journal_entry_id")
-      .eq(
-        "journal_entry_id",
-        supabase
-          .from("journal_entries")
-          .select("id")
-          .eq("store_id", store_id)
-          .lte("fecha", fecha)
-      ),
+    leerLineas(supabase, store_id, "1970-01-01", fecha),
   ]);
 
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
-  const { data: entries } = await supabase
-    .from("journal_entries")
-    .select("id")
-    .eq("store_id", store_id)
-    .lte("fecha", fecha);
-
-  const entryIds = (entries ?? []).map((e) => e.id);
-
-  let rows: Array<{ cuenta_codigo: string; cuenta_nombre: string; cuenta_tipo: string; debito: number; credito: number }> = [];
-
-  if (entryIds.length > 0) {
-    const { data } = await supabase
-      .from("journal_detail")
-      .select("cuenta_codigo, cuenta_nombre, cuenta_tipo, debito, credito")
-      .in("journal_entry_id", entryIds);
-    rows = data ?? [];
-  }
-
   const cuentaMap: Record<string, { nombre: string; tipo: string; debitos: number; creditos: number }> = {};
-  for (const r of rows) {
+  for (const r of detalles ?? []) {
     if (!cuentaMap[r.cuenta_codigo]) {
       cuentaMap[r.cuenta_codigo] = { nombre: r.cuenta_nombre, tipo: getCuentaTipo(r.cuenta_codigo, r.cuenta_tipo ?? ""), debitos: 0, creditos: 0 };
     }

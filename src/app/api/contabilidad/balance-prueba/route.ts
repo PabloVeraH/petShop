@@ -2,6 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
+import { leerLineas } from "@/lib/contabilidad/lecturas";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
 import { hoyNegocioISO } from "@/lib/dates";
@@ -18,35 +19,10 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const fecha = req.nextUrl.searchParams.get("fecha") ?? hoyNegocioISO();
   const desde = req.nextUrl.searchParams.get("desde") ?? "1970-01-01";
 
-  // Obtener todas las líneas de asientos hasta la fecha indicada
-  const { data: entries, error } = await supabase
-    .from("journal_entries")
-    .select("id, fecha, total_debito, total_credito")
-    .eq("store_id", store_id)
-    .lte("fecha", fecha)
-    .gte("fecha", desde);
+  // Todas las líneas de los asientos hasta la fecha indicada
+  const { data: detalles, error } = await leerLineas(supabase, store_id, desde, fecha);
 
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
-
-  const entryIds = (entries ?? []).map((e) => e.id);
-
-  if (entryIds.length === 0) {
-    return NextResponse.json({
-      fecha,
-      periodo: `Hasta ${fecha}`,
-      cuentas: [],
-      total_debitos: 0,
-      total_creditos: 0,
-      balanceado: true,
-    });
-  }
-
-  const { data: detalles, error: detErr } = await supabase
-    .from("journal_detail")
-    .select("cuenta_codigo, cuenta_nombre, cuenta_tipo, debito, credito")
-    .in("journal_entry_id", entryIds);
-
-  if (detErr) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
   // Agrupar por cuenta
   const cuentaMap: Record<string, {
