@@ -24,6 +24,9 @@ function createChain(resolveValue: object) {
     lte: jest.fn().mockReturnThis(),
     in: jest.fn().mockReturnThis(),
     ilike: jest.fn().mockReturnThis(),
+    lt: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
   };
   chain.then = (resolve: (v: unknown) => unknown) => resolve(resolveValue);
   return chain;

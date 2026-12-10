@@ -49,6 +49,7 @@ function chain(thenData: unknown = { data: null, error: null }) {
     neq: jest.fn(() => c),
     in: jest.fn(() => c),
     order: jest.fn(() => c),
+    range: jest.fn(() => c),
     not: jest.fn(() => c),
     ilike: jest.fn(() => c),
     is: jest.fn(() => c),
@@ -504,25 +505,22 @@ function setupMock(params: {
 
       if (table === "journal_entries") {
         // Income query:  .select().eq(store).eq(VENTA).not(desc ilike COGS)
-        // COGS query:    .select().eq(store).eq(VENTA).eq(ref_id).ilike(COGS)
+        // COGS query:    .select().eq(store).eq(VENTA).ilike(COGS)
         // Determine which query this is at .then() time by tracking which
-        // methods were called (.not vs .ilike + .eq ref_id).
+        // methods were called (.not vs .ilike).
         const c = chain();
         let calledNot = false;
-        let capturedRefId = "";
+        let calledIlike = false;
 
         c.not = jest.fn(() => { calledNot = true; return c; });
-        c.ilike = jest.fn(() => c);
-        c.eq = jest.fn((field: string, value: unknown) => {
-          if (field === "referencia_id") capturedRefId = String(value);
-          return c;
-        });
+        c.ilike = jest.fn(() => { calledIlike = true; return c; });
         c.then = jest.fn((resolve: (v: unknown) => void) => {
           if (calledNot) {
             return resolve({ data: params.incomeEntries, error: null });
           }
-          const cogs = params.cogsByVenta[capturedRefId] ?? [];
-          return resolve({ data: cogs, error: null });
+          const cogs = Object.entries(params.cogsByVenta)
+            .flatMap(([ventaId, asientos]) => asientos.map((a) => ({ ...a, referencia_id: ventaId })));
+          return resolve({ data: calledIlike ? cogs : [], error: null });
         });
         return c;
       }
@@ -591,7 +589,7 @@ function setupNcBackfillMock(params: {
         // La ruta hace 5 queries sobre journal_entries; se distinguen por el
         // tipo_movimiento capturado en .eq() y si se llamó .not():
         //   VENTA + not            → ingreso ventas (vacío aquí)
-        //   VENTA + ilike + ref    → COGS por venta (no se alcanza sin ventas)
+        //   VENTA + ilike          → COGS de ventas (vacío aquí)
         //   NOTA_CREDITO + not     → ncIngresoEntries
         //   NOTA_CREDITO + ilike   → ncCogsEntries
         //   COMPRA                 → vacío

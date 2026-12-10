@@ -52,6 +52,9 @@ function createChain(resolveValue: object) {
     lte: jest.fn().mockReturnThis(),
     in: jest.fn().mockReturnThis(),
     ilike: jest.fn().mockReturnThis(),
+    lt: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
     insert: jest.fn().mockReturnThis(),
     update: jest.fn().mockReturnThis(),
   };

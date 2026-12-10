@@ -1,4 +1,7 @@
 import { createServiceClient } from "@/lib/supabase";
+import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
+import { rangoPeriodo } from "./estado-resultado";
+import { leerAsientos } from "./lecturas";
 
 export type CierreMesPreview = {
   periodo: string;
@@ -14,6 +17,18 @@ export type CierreMesPreview = {
 };
 
 type SupabaseClient = ReturnType<typeof createServiceClient>;
+type ItemConCosto = { id: string; cantidad: number; productos: { costo: number } };
+type DevueltoConCosto = { cantidad_devuelta: number; productos: { costo: number } };
+
+// El cierre crea un asiento que no se puede deshacer: si una lectura falla se
+// aborta. Tratarla como "sin filas" haría pasar por faltante un costo ya
+// contabilizado y lo duplicaría.
+function exigir<T>(r: { data: T[] | null; error: unknown }, que: string): T[] {
+  if (r.error || !r.data) {
+    throw new Error(`[cierre-mes] No se pudo leer ${que}: ${(r.error as { message?: string } | null)?.message ?? "sin datos"}`);
+  }
+  return r.data;
+}
 
 export async function checkExistingCierre(
   supabase: SupabaseClient,
@@ -44,15 +59,10 @@ export async function computeCierrePreview(
 
   const existentes = await checkExistingCierre(supabase, storeId, periodo);
 
-  const { data: entries } = await supabase
-    .from("journal_entries")
-    .select("id, total_debito, total_credito")
-    .eq("store_id", storeId)
-    .gte("fecha", desde)
-    .lte("fecha", hasta);
+  const entries = exigir(await leerAsientos(supabase, storeId, desde, hasta), "los asientos del período");
 
-  const totalDebitos = (entries ?? []).reduce((s, e) => s + Number(e.total_debito), 0);
-  const totalCreditos = (entries ?? []).reduce((s, e) => s + Number(e.total_credito), 0);
+  const totalDebitos = entries.reduce((s, e) => s + Number(e.total_debito), 0);
+  const totalCreditos = entries.reduce((s, e) => s + Number(e.total_credito), 0);
 
   let cogsEstimado = 0;
   let asientosCierreCount = 0;
@@ -75,50 +85,68 @@ export async function computeCierrePreview(
     // las 5 ventas activas del período YA tenían su asiento COGS, así que
     // el gap real era $0. La cuenta 510101 se corrigió revirtiendo el
     // asiento 230 (asiento 232, AJUSTE) — no se reemplazó con uno nuevo.
-    const { data: ventas } = await supabase
-      .from("ventas")
-      .select("id")
-      .eq("store_id", storeId)
-      .neq("estado", "anulada")
-      .gte("created_at", desde)
-      .lte("created_at", hasta);
+    const { inicio, fin } = rangoPeriodo(desde, hasta);
+    const ventas = exigir(await leerPaginas<{ id: string }>((a, b) =>
+      supabase
+        .from("ventas")
+        .select("id")
+        .eq("store_id", storeId)
+        .neq("estado", "anulada")
+        .gte("created_at", inicio)
+        .lt("created_at", fin)
+        .order("created_at")
+        .order("id")
+        .range(a, b)
+    ), "las ventas del período");
 
-    const ventaIds = (ventas ?? []).map((v) => v.id);
+    const ventaIds = ventas.map((v) => v.id);
 
     if (ventaIds.length > 0) {
-      const { data: asientosCogsExistentes } = await supabase
-        .from("journal_entries")
-        .select("referencia_id")
-        .eq("store_id", storeId)
-        .eq("tipo_movimiento", "VENTA")
-        .in("referencia_id", ventaIds)
-        .ilike("descripcion", "COGS%");
+      const asientosCogsExistentes = exigir(await leerPorIds<{ referencia_id: string }>(ventaIds, (lote, a, b) =>
+        supabase
+          .from("journal_entries")
+          .select("referencia_id")
+          .eq("store_id", storeId)
+          .eq("tipo_movimiento", "VENTA")
+          .in("referencia_id", lote)
+          .ilike("descripcion", "COGS%")
+          .order("numero_asiento")
+          .range(a, b)
+      ), "los asientos de costo existentes");
 
-      const ventasConCogs = new Set((asientosCogsExistentes ?? []).map((a) => a.referencia_id));
+      const ventasConCogs = new Set(asientosCogsExistentes.map((a) => a.referencia_id));
       const ventaIdsSinCogs = ventaIds.filter((id) => !ventasConCogs.has(id));
 
       if (ventaIdsSinCogs.length > 0) {
-        const { data: items } = await supabase
-          .from("venta_items")
-          .select("id, cantidad, productos!inner(costo)")
-          .in("venta_id", ventaIdsSinCogs);
+        const items = exigir(await leerPorIds<ItemConCosto>(ventaIdsSinCogs, (lote, a, b) =>
+          supabase
+            .from("venta_items")
+            .select("id, cantidad, productos!inner(costo)")
+            .in("venta_id", lote)
+            .order("id")
+            .range(a, b) as unknown as PromiseLike<{ data: ItemConCosto[] | null; error: unknown }>
+        ), "los ítems vendidos");
 
-        cogsEstimado = (items ?? []).reduce((s, item) => {
-          const costo = (item.productos as unknown as { costo: number }).costo ?? 0;
+        cogsEstimado = items.reduce((s, item) => {
+          const costo = item.productos.costo ?? 0;
           return s + (item.cantidad * Number(costo));
         }, 0);
 
-        const itemIds = (items ?? []).map((i) => i.id);
+        const itemIds = items.map((i) => i.id);
 
         if (itemIds.length > 0) {
-          const { data: devoluciones } = await supabase
-            .from("nota_credito_items")
-            .select("cantidad_devuelta, restituir_stock, productos!inner(costo)")
-            .in("venta_item_id", itemIds)
-            .eq("restituir_stock", true);
+          const devoluciones = exigir(await leerPorIds<DevueltoConCosto>(itemIds, (lote, a, b) =>
+            supabase
+              .from("nota_credito_items")
+              .select("cantidad_devuelta, restituir_stock, productos!inner(costo)")
+              .in("venta_item_id", lote)
+              .eq("restituir_stock", true)
+              .order("id")
+              .range(a, b) as unknown as PromiseLike<{ data: DevueltoConCosto[] | null; error: unknown }>
+          ), "las devoluciones");
 
-          const cogsDevuelto = (devoluciones ?? []).reduce((s, d) => {
-            const costo = (d.productos as unknown as { costo: number }).costo ?? 0;
+          const cogsDevuelto = devoluciones.reduce((s, d) => {
+            const costo = d.productos.costo ?? 0;
             return s + (d.cantidad_devuelta * Number(costo));
           }, 0);
 
@@ -142,7 +170,7 @@ export async function computeCierrePreview(
     periodo,
     desde,
     hasta,
-    numero_asientos: entries?.length ?? 0,
+    numero_asientos: entries.length,
     total_debitos: Math.round(totalDebitos * 100) / 100,
     total_creditos: Math.round(totalCreditos * 100) / 100,
     balanceado: Math.abs(totalDebitos - totalCreditos) < 0.01,

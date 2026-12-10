@@ -2818,3 +2818,8 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | RHV-I-18…19 | GET /api/workers: quien no es admin de la tienda solo recibe clerk_id y nombre (sin ventas, meta, RUT ni correo); admin sin cambios | GET /api/workers | integration |
 | RHV-I-20…21 | GET /api/workers/[clerkId]/ventas: ventas de otra persona solo admin (403 sin consultar); cada uno ve las suyas | GET /api/workers/[clerkId]/ventas | integration |
 | RHV-C-10…11 | ReportesTab: ícono de carga al cambiar días, canal o vendedor, con los datos anteriores atenuados; desaparece al cargar o fallar | ReportesTab | component |
+| I-850…852 | Estado de Resultado con más de 1.000 asientos: REGRESIÓN ingresos en $0 (ids en la URL + tope de 1.000 filas), solo de la tienda; costo incluye el último día en hora de Chile; error de lectura → 500, no $0 | GET /api/contabilidad/estado-resultado | integration |
+| I-853…854 | Libro Diario y Balance (pantalla, PDF, Excel) leen todos los asientos y líneas, solo de la tienda | GET /api/contabilidad/libro-diario, GET /api/contabilidad/balance-prueba | integration |
+| I-855…856 | Cierre de Mes con más de 1.000 asientos: estima solo el costo faltante; aborta sin crear asiento si no puede leer los existentes | /api/contabilidad/cierre-mes | integration |
+| I-857…858 | Backfill: REGRESIÓN no duplica asientos con más de 1.000 ventas; error de lectura → 500 sin crear nada | POST /api/contabilidad/backfill | integration |
+| CP-40 | REGRESIÓN: un informe contable que falla muestra un aviso en su pestaña, no montos en $0 | ContabilidadPage | component |

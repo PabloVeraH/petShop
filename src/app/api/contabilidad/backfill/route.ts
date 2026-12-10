@@ -2,11 +2,29 @@ import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { createServiceClient } from "@/lib/supabase";
+import { leerPaginas } from "@/lib/reports/paginas";
 import { crearAsiento, lineasVentaPagos, lineasVentaCOGS, lineasNotaCredito, lineasNotaCreditoCOGS, lineasCompra, lineasPagoProveedor, lineasLiquidacionCanal } from "@/lib/contabilidad/generador-asientos";
 import { extraerIva } from "@/lib/tax";
 import { getAdminStatus, requireStoreAdmin } from "@/lib/admin-check";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { fechaNegocioDeTimestamp, hoyNegocioISO } from "@/lib/dates";
+
+type VentaFila = { id: string; created_at: string; total: number; metodo_pago: string; numero_comprobante: string };
+type NotaFila = { id: string; created_at: string; monto_total: number; tipo_reembolso: string; numero_nc: string };
+type OrdenFila = { id: string; created_at: string; subtotal: number | null; impuesto: number | null; total: number | null; numero: string };
+type PagoFila = { id: string; monto: number; metodo_pago: string | null; updated_at: string | null; created_at: string | null; proveedores: { nombre: string } | null };
+type LiquidacionFila = { id: string; canal_id: string; periodo_desde: string; periodo_hasta: string; monto_bruto: number; comision: number; referencia: string | null; created_at: string };
+
+// Todas las filas o un error. El backfill crea lo que NO encuentra: con una
+// lista cortada a 1.000 filas (o un error leído como lista vacía) duplicaría
+// asientos que ya existen.
+async function leerTodo<T>(que: string, pagina: Parameters<typeof leerPaginas<T>>[0]): Promise<T[]> {
+  const { data, error } = await leerPaginas<T>(pagina);
+  if (error || !data) {
+    throw new Error(`[backfill] No se pudo leer ${que}: ${(error as { message?: string } | null)?.message ?? "sin datos"}`);
+  }
+  return data;
+}
 
 export const POST = withErrorLogging(async (req: NextRequest) => {
   const ctx = await getStoreId();
@@ -22,6 +40,24 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // Asientos existentes de un tipo: referencia_id → id del asiento.
+  const conAsiento = async (tipo: string, filtro?: { prefijo: string; incluir: boolean }) => {
+    const filas = await leerTodo<{ id: string; referencia_id: string | null }>(`los asientos ${tipo}`, (a, b) => {
+      let query = supabase
+        .from("journal_entries")
+        .select("id, referencia_id")
+        .eq("store_id", store_id)
+        .eq("tipo_movimiento", tipo);
+      if (filtro) {
+        query = filtro.incluir
+          ? query.ilike("descripcion", filtro.prefijo)
+          : query.not("descripcion", "ilike", filtro.prefijo);
+      }
+      return query.order("numero_asiento").range(a, b);
+    });
+    return new Map(filas.map((f) => [f.referencia_id, f.id]));
+  };
+
   const creados: string[] = [];
   const errores: string[] = [];
 
@@ -36,23 +72,23 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
   // para una venta sin efecto económico vigente, y crearlo generaría un
   // ingreso fantasma que el Estado de Resultado no debe contar (mismo
   // principio que 685f07a: ventas anuladas fuera de ingresos).
-  const { data: ventasBackfill } = await supabase
-    .from("ventas")
-    .select("id, created_at, total, metodo_pago, numero_comprobante")
-    .eq("store_id", store_id)
-    .neq("estado", "anulada")
-    .order("created_at", { ascending: true });
+  const ventasBackfill = await leerTodo<VentaFila>("las ventas", (a, b) =>
+    supabase
+      .from("ventas")
+      .select("id, created_at, total, metodo_pago, numero_comprobante")
+      .eq("store_id", store_id)
+      .neq("estado", "anulada")
+      .order("created_at", { ascending: true })
+      .order("id")
+      .range(a, b)
+  );
 
-  const { data: asientosIngreso } = await supabase
-    .from("journal_entries")
-    .select("referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "VENTA")
-    .not("descripcion", "ilike", "COGS%");
+  const ventasConIngreso = await conAsiento("VENTA", { prefijo: "COGS%", incluir: false });
+  const ventasConCogs = await conAsiento("VENTA", { prefijo: "COGS%", incluir: true });
 
-  const ventasConIngreso = new Set((asientosIngreso ?? []).map((a) => a.referencia_id));
+  for (const venta of ventasBackfill) {
+    if (ventasConIngreso.has(venta.id) && ventasConCogs.has(venta.id)) continue;
 
-  for (const venta of ventasBackfill ?? []) {
     const total = Number(venta.total);
     const iva = extraerIva(total);
     const montoNeto = total - iva;
@@ -101,15 +137,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
     }
 
     // También backfill asiento COGS faltante
-    const { data: asientosCogs } = await supabase
-      .from("journal_entries")
-      .select("id")
-      .eq("store_id", store_id)
-      .eq("tipo_movimiento", "VENTA")
-      .eq("referencia_id", venta.id)
-      .ilike("descripcion", "COGS%");
-
-    if (!asientosCogs || asientosCogs.length === 0) {
+    if (!ventasConCogs.has(venta.id)) {
       const costoTotalVenta = await calcularCostoTotalVenta(venta.id);
       if (costoTotalVenta > 0) {
         const id = await crearAsiento({
@@ -134,30 +162,20 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
   // (reverso de ingreso + reverso de COGS), así que se detectan por separado
   // filtrando la descripción — si no, una NC con solo el asiento de ingreso
   // (el caso que este backfill existe para arreglar) nunca recibiría el de COGS.
-  const { data: notas } = await supabase
-    .from("notas_credito")
-    .select("id, created_at, monto_total, tipo_reembolso, numero_nc")
-    .eq("store_id", store_id)
-    .order("created_at", { ascending: true });
+  const notas = await leerTodo<NotaFila>("las notas de crédito", (a, b) =>
+    supabase
+      .from("notas_credito")
+      .select("id, created_at, monto_total, tipo_reembolso, numero_nc")
+      .eq("store_id", store_id)
+      .order("created_at", { ascending: true })
+      .order("id")
+      .range(a, b)
+  );
 
-  const { data: asientosNcIngreso } = await supabase
-    .from("journal_entries")
-    .select("referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "NOTA_CREDITO")
-    .not("descripcion", "ilike", "Reverso COGS%");
+  const ncConIngreso = await conAsiento("NOTA_CREDITO", { prefijo: "Reverso COGS%", incluir: false });
+  const ncConCogs = await conAsiento("NOTA_CREDITO", { prefijo: "Reverso COGS%", incluir: true });
 
-  const { data: asientosNcCogs } = await supabase
-    .from("journal_entries")
-    .select("referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "NOTA_CREDITO")
-    .ilike("descripcion", "Reverso COGS%");
-
-  const ncConIngreso = new Set((asientosNcIngreso ?? []).map((a) => a.referencia_id));
-  const ncConCogs = new Set((asientosNcCogs ?? []).map((a) => a.referencia_id));
-
-  for (const nc of notas ?? []) {
+  for (const nc of notas) {
     if (ncConIngreso.has(nc.id) && ncConCogs.has(nc.id)) continue;
 
     // Fetch client name for description
@@ -216,22 +234,20 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
   // (subtotal=null), y 'cancelada' nunca se recibió. Sin este filtro, todas
   // aparecían como error "precio no definido" — ruido/falsa alarma para el
   // usuario (ticket Trello 6a5e9533c7978fcb117449d7).
-  const { data: ordenes } = await supabase
-    .from("ordenes_compra")
-    .select("id, created_at, subtotal, impuesto, total, numero")
-    .eq("store_id", store_id)
-    .eq("estado", "recibida")
-    .order("created_at", { ascending: true });
+  const ordenes = await leerTodo<OrdenFila>("las órdenes de compra", (a, b) =>
+    supabase
+      .from("ordenes_compra")
+      .select("id, created_at, subtotal, impuesto, total, numero")
+      .eq("store_id", store_id)
+      .eq("estado", "recibida")
+      .order("created_at", { ascending: true })
+      .order("id")
+      .range(a, b)
+  );
 
-  const { data: asientosCompra } = await supabase
-    .from("journal_entries")
-    .select("referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "COMPRA");
+  const comprasConAsiento = await conAsiento("COMPRA");
 
-  const comprasConAsiento = new Set((asientosCompra ?? []).map((a) => a.referencia_id));
-
-  for (const orden of ordenes ?? []) {
+  for (const orden of ordenes) {
     if (comprasConAsiento.has(orden.id)) continue;
 
     // Fetch supplier name for description
@@ -268,26 +284,24 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
   // El asiento PAGO_PROVEEDOR se creaba fire-and-forget hasta d2f3750 y podía
   // perderse en serverless. Fecha = updated_at, la misma que usa
   // PATCH /api/cuentas-pagar (una cuenta pagada ya no se modifica: 409).
-  const { data: pagos } = await supabase
-    .from("cuentas_pagar")
-    .select("id, monto, metodo_pago, updated_at, created_at, proveedores(nombre)")
-    .eq("store_id", store_id)
-    .eq("estado", "pagada")
-    .order("updated_at", { ascending: true });
+  const pagos = await leerTodo<PagoFila>("los pagos a proveedor", (a, b) =>
+    supabase
+      .from("cuentas_pagar")
+      .select("id, monto, metodo_pago, updated_at, created_at, proveedores(nombre)")
+      .eq("store_id", store_id)
+      .eq("estado", "pagada")
+      .order("updated_at", { ascending: true })
+      .order("id")
+      .range(a, b) as unknown as PromiseLike<{ data: PagoFila[] | null; error: unknown }>
+  );
 
-  const { data: asientosPago } = await supabase
-    .from("journal_entries")
-    .select("referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "PAGO_PROVEEDOR");
+  const pagosConAsiento = await conAsiento("PAGO_PROVEEDOR");
 
-  const pagosConAsiento = new Set((asientosPago ?? []).map((a) => a.referencia_id));
-
-  for (const pago of pagos ?? []) {
+  for (const pago of pagos) {
     if (pagosConAsiento.has(pago.id)) continue;
 
     const monto = Number(pago.monto);
-    const proveedor = (pago.proveedores as unknown as { nombre: string } | null)?.nombre;
+    const proveedor = pago.proveedores?.nombre;
     const etiqueta = `PAGO_PROVEEDOR:${proveedor ?? "proveedor"} $${monto.toLocaleString("es-CL")}`;
     const marca = pago.updated_at ?? pago.created_at;
     const fecha = marca ? fechaNegocioDeTimestamp(marca) : hoyNegocioISO();
@@ -312,22 +326,20 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
   // solo se vincula, sin duplicar; o (b) una fila cargada por otro medio → se
   // crea el asiento. La fecha de depósito no se persiste: se usa created_at
   // (el registro se hace al recibir el depósito).
-  const { data: liquidaciones } = await supabase
-    .from("canal_liquidaciones")
-    .select("id, canal_id, periodo_desde, periodo_hasta, monto_bruto, comision, referencia, created_at")
-    .eq("store_id", store_id)
-    .is("journal_entry_id", null)
-    .order("created_at", { ascending: true });
+  const liquidaciones = await leerTodo<LiquidacionFila>("las liquidaciones de canal", (a, b) =>
+    supabase
+      .from("canal_liquidaciones")
+      .select("id, canal_id, periodo_desde, periodo_hasta, monto_bruto, comision, referencia, created_at")
+      .eq("store_id", store_id)
+      .is("journal_entry_id", null)
+      .order("created_at", { ascending: true })
+      .order("id")
+      .range(a, b)
+  );
 
-  const { data: asientosLiq } = await supabase
-    .from("journal_entries")
-    .select("id, referencia_id")
-    .eq("store_id", store_id)
-    .eq("tipo_movimiento", "LIQUIDACION_CANAL");
+  const asientoPorLiq = await conAsiento("LIQUIDACION_CANAL");
 
-  const asientoPorLiq = new Map((asientosLiq ?? []).map((a) => [a.referencia_id, a.id as string]));
-
-  for (const liq of liquidaciones ?? []) {
+  for (const liq of liquidaciones) {
     const etiqueta = `LIQUIDACION_CANAL:${liq.canal_id} ${liq.periodo_desde}/${liq.periodo_hasta}`;
     let asientoId = asientoPorLiq.get(liq.id) ?? null;
     const existente = asientoId !== null;

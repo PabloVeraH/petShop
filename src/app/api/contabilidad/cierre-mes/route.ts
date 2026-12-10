@@ -7,6 +7,7 @@ import { getAdminStatus, requireStoreAdmin } from "@/lib/admin-check";
 import { crearAsiento, lineasCierreCOGS } from "@/lib/contabilidad/generador-asientos";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { computeCierrePreview, checkExistingCierre } from "@/lib/contabilidad/cierre-mes";
+import { leerPaginas } from "@/lib/reports/paginas";
 
 const CierreMesSchema = z.object({
   mes: z.number().int().min(1).max(12),
@@ -156,15 +157,19 @@ async function tomarRespaldoCierre(
   periodo: string,
   preview: { desde: string; hasta: string; numero_asientos: number; total_debitos: number; total_creditos: number; cogs_estimado: number }
 ): Promise<boolean> {
-  const { data: entries, error: entriesError } = await supabase
-    .from("journal_entries")
-    .select("*, journal_detail(*)")
-    .eq("store_id", storeId)
-    .gte("fecha", preview.desde)
-    .lte("fecha", preview.hasta);
+  const { data: entries, error: entriesError } = await leerPaginas<Record<string, unknown>>((a, b) =>
+    supabase
+      .from("journal_entries")
+      .select("*, journal_detail(*)")
+      .eq("store_id", storeId)
+      .gte("fecha", preview.desde)
+      .lte("fecha", preview.hasta)
+      .order("numero_asiento")
+      .range(a, b)
+  );
 
   if (entriesError) {
-    console.error(`[cierre-mes] Error al leer asientos para el respaldo de ${periodo}:`, entriesError.message);
+    console.error(`[cierre-mes] Error al leer asientos para el respaldo de ${periodo}:`, (entriesError as { message?: string }).message);
     return false;
   }
 
