@@ -1801,6 +1801,7 @@ imágenes no tenían ningún test.
 | FP-14 | Editar producto con foto existente: la miniatura se prellena y imagen_url viaja intacta en el PATCH | InventoryPage | component |
 | FP-15 | Editar producto: el popup muestra su código de barra y lo conserva en el PATCH | InventoryPage | component |
 | FP-16 | Borrar el código de barra al editar manda `""` en el PATCH (el servidor lo deja en null); antes mandaba undefined y no se podía borrar | InventoryPage | component |
+| FP-17 | El campo costo del formulario de producto se rotula "Costo c/IVA" al crear y al editar (los costos se anotan con IVA, como el precio) | InventoryPage | component |
 
 ---
 
