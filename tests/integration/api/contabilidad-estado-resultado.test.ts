@@ -24,6 +24,7 @@ jest.mock("@/lib/supabase");
 
 import * as authModule from "@/lib/auth";
 import * as supabaseModule from "@/lib/supabase";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const STORE_ID = "store-uuid-001";
 const STORE_NAME = "PetShop La Huella";
@@ -292,8 +293,8 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(320000);
-    expect(body.utilidad_bruta).toBe(531707);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(320000));
+    expect(body.utilidad_bruta).toBe(851707 - netoDesdeBruto(320000));
   });
 
   // I-286: COGS > 0 incluso sin journal_entries (solo ventas reales)
@@ -308,9 +309,9 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(150000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(150000));
     expect(body.ingresos.venta_productos).toBe(0); // sin journal entries
-    expect(body.utilidad_bruta).toBe(-150000);
+    expect(body.utilidad_bruta).toBe(-netoDesdeBruto(150000));
   });
 
   // I-287: sin ventas ni journal entries → todo 0
@@ -336,7 +337,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
 
     const body = await res.json();
     expect(body.gastos.costo_venta).toBeGreaterThan(0);
-    expect(body.gastos.costo_venta).toBe(75000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(75000));
   });
 
   // I-289: REGRESIÓN — venta_productos es neto (créditos - débitos) para excluir anulaciones
@@ -425,7 +426,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
 
     const body = await res.json();
     // Antes del fix: costo_venta = $13.000 (fallback perdía el huérfano $8.000)
-    expect(body.gastos.costo_venta).toBe(21000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(21000));
   });
 
   // I-495: las devoluciones con restitución de stock se netean del COGS ground
@@ -444,7 +445,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(25500); // 38.500 - 13.000
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(38500) - netoDesdeBruto(13000));
   });
 
   // I-496: las devoluciones SIN restitución de stock NO netean el COGS ground
@@ -461,7 +462,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(8000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(8000));
   });
 
   // I-497: si las devoluciones superan a las ventas, el neto NO se clamp a 0 —
@@ -479,7 +480,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(-2000); // 8.000 - 10.000
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(8000) - netoDesdeBruto(10000));
   });
 
   // I-498: REGRESIÓN — una NC cuya venta está anulada NO se netea del COGS
@@ -504,7 +505,7 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     const body = await res.json();
     // Antes del fix: costo_venta = 8.000 - 5.000 = 3.000 (la NC de la venta
     // anulada seguía neteando). Después: 8.000 - 0 = 8.000.
-    expect(body.gastos.costo_venta).toBe(8000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(8000));
 
     // La query de NCs debe filtrar por ventas.estado != 'anulada'
     expect(db.ncChain!.neq).toHaveBeenCalledWith("ventas.estado", "anulada");
@@ -526,6 +527,6 @@ describe("GET /api/contabilidad/estado-resultado", () => {
     expect(res.status).toBe(200);
 
     const body = await res.json();
-    expect(body.gastos.costo_venta).toBe(25500); // 38.500 - 13.000
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(38500) - netoDesdeBruto(13000));
   });
 });

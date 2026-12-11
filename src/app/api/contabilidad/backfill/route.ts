@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { costoLinea, type ProductoCosto } from "@/lib/granel";
 import { leerPaginas } from "@/lib/reports/paginas";
 import { crearAsiento, lineasVentaPagos, lineasVentaCOGS, lineasNotaCredito, lineasNotaCreditoCOGS, lineasCompra, lineasPagoProveedor, lineasLiquidacionCanal } from "@/lib/contabilidad/generador-asientos";
-import { extraerIva } from "@/lib/tax";
+import { extraerIva, netoDesdeBruto } from "@/lib/tax";
 import { getAdminStatus, requireStoreAdmin } from "@/lib/admin-check";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { fechaNegocioDeTimestamp, hoyNegocioISO } from "@/lib/dates";
@@ -404,8 +404,9 @@ async function calcularCostoTotalVenta(ventaId: string): Promise<number> {
 
   if (!items) return 0;
 
-  // Pesos enteros, como el asiento que crea POST /api/ventas.
-  return Math.round(
+  // Neto en pesos enteros, como el asiento que crea POST /api/ventas
+  // (productos.costo es con IVA).
+  return netoDesdeBruto(
     items.reduce((sum, item) => sum + costoLinea(item.cantidad, item.es_granel, item.productos as unknown as ProductoCosto), 0)
   );
 }
@@ -423,7 +424,7 @@ async function calcularCostoTotalNc(ncId: string): Promise<number> {
 
   if (!items) return 0;
 
-  return Math.round(
+  return netoDesdeBruto(
     items.reduce((sum, item) => {
       const { es_granel } = item.venta_items as unknown as { es_granel: boolean };
       return sum + costoLinea(item.cantidad_devuelta, es_granel, item.productos as unknown as ProductoCosto);

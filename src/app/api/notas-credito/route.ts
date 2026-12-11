@@ -6,6 +6,7 @@ import { crearAsiento, lineasNotaCredito, lineasNotaCreditoCOGS } from "@/lib/co
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
 import { autorizarCanales } from "@/lib/canales/infrastructure/autorizacion";
 import { hoyNegocioCompacto, hoyNegocioISO, sumarDiasISO } from "@/lib/dates";
+import { netoDesdeBruto } from "@/lib/tax";
 
 export const GET = withErrorLogging(async (req: NextRequest) => {
   const ctx = await getStoreId();
@@ -248,7 +249,7 @@ export const POST = withErrorLogging(async (req: NextRequest) => {
           referenciaId: ncId,
           referenciaNomero: numero_nc,
           descripcion: `Reverso COGS devolución${clienteNombre ? ` a ${clienteNombre}` : ""}`,
-          lineas: lineasNotaCreditoCOGS(Math.round(costoTotalNc)),
+          lineas: lineasNotaCreditoCOGS(netoDesdeBruto(costoTotalNc)), // costo con IVA → neto
           usuarioId: ctx.userId ?? undefined,
         });
         if (!reversoCogs) console.error(`[contabilidad] Reverso COGS NO CREADO para NC ${numero_nc}`);

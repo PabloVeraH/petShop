@@ -1,6 +1,6 @@
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse, after } from "next/server";
-import { extraerIva } from "@/lib/tax";
+import { extraerIva, netoDesdeBruto } from "@/lib/tax";
 import { createServiceClient } from "@/lib/supabase";
 import { sendWhatsAppText, buildReceiptMessage } from "@/lib/whatsapp";
 import { sendBoletaEmail } from "@/lib/email";
@@ -569,7 +569,8 @@ async function postVenta(req: NextRequest) {
           referenciaId: venta.id as string,
           referenciaNomero: venta.numero_comprobante as string,
           descripcion: `COGS venta${clienteNombre ? ` a ${clienteNombre}` : ""} — costo mercancía`,
-          lineas: lineasVentaCOGS(Math.round(costoTotal)),
+          // productos.costo es con IVA; el costo contable es el neto.
+          lineas: lineasVentaCOGS(netoDesdeBruto(costoTotal)),
           usuarioId: ctx.userId ?? undefined,
         });
         if (!asiento2) console.error(`[contabilidad] Asiento COGS NO CREADO para venta ${venta.id} (${venta.numero_comprobante})`);

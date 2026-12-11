@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase";
 import { costoLinea, type ProductoCosto } from "@/lib/granel";
+import { netoDesdeBruto } from "@/lib/tax";
 import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
 import { rangoPeriodo } from "./estado-resultado";
 import { leerAsientos } from "./lecturas";
@@ -156,7 +157,8 @@ export async function computeCierrePreview(
           cogsEstimado = Math.max(0, cogsEstimado - cogsDevuelto);
         }
 
-        cogsEstimado = Math.round(cogsEstimado);
+        // productos.costo es con IVA; el asiento lleva el neto.
+        cogsEstimado = netoDesdeBruto(cogsEstimado);
         if (cogsEstimado > 0) {
           asientosCierreCount = 1;
         }

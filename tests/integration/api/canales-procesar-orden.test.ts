@@ -28,6 +28,7 @@ jest.mock("@/lib/audit", () => ({ logAudit: (...a: unknown[]) => mockLogAudit(..
 
 import { procesarOrden, idempotencyKeyCanal, ORDEN_MAX_INTENTOS } from "@/lib/canales/application/procesar-orden";
 import { CUENTAS } from "@/lib/contabilidad/types";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const STORE = "123e4567-e89b-12d3-a456-426614174000";
 const ORDEN = "223e4567-e89b-12d3-a456-426614174001";
@@ -152,7 +153,7 @@ describe("procesarOrden — aceptación (D5)", () => {
     expect(mockCrearAsiento).toHaveBeenCalledTimes(2);
     const cogs = mockCrearAsiento.mock.calls[1][0];
     const lineaCogs = cogs.lineas.find((l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.COGS.codigo);
-    expect(lineaCogs.debito).toBe(2 * 30000 + 1500);
+    expect(lineaCogs.debito).toBe(netoDesdeBruto(2 * 30000 + 1500));
     expect(mockLogAudit).toHaveBeenCalledWith(expect.objectContaining({ entityType: "venta", entityId: "venta-1" }));
     expect(mockSync).toHaveBeenCalled();
   });

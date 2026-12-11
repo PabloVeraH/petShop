@@ -756,7 +756,7 @@ REGRESIÓN del ticket 6a77ef3a0ed45ac54505c62a: `new Date("YYYY-MM-DD")` parsea 
 | S-43 | REGRESIÓN (ticket Trello 6a619fafd0aa9aa5ad06b1dd): metodoPago, numeroTransaccion y pagoNc NO se persisten en localStorage (partialize los excluye a propósito) | stores/pos | unit |
 | S-44 | REGRESIÓN (ticket Trello 6a619fafd0aa9aa5ad06b1dd): tras guardar con NC activo y rehidratar vía persist.rehydrate() real, metodoPago vuelve a 'efectivo' y pagoNc queda undefined | stores/pos | unit |
 
-## IVA — extracción canónica (IVA-01 a IVA-10)
+## IVA — extracción canónica (IVA-01 a IVA-12)
 
 Archivo: `tests/unit/lib/iva-calculo.test.ts`. Testean los helpers reales
 `extraerIva()`/`netoDesdeBruto()` de `src/lib/tax.ts` (fuente única de la regla
@@ -775,6 +775,8 @@ afirmaba la fórmula aditiva obsoleta contra una réplica local.
 | IVA-08 | PROPIEDAD (fast-check): IVA extraído = 19% del neto ±1 peso ∀ t entero ≥ 0 | lib/tax | property |
 | IVA-09 | IVA se extrae del total post-descuento ($10.000 −10% → IVA $1.437) | lib/tax | unit |
 | IVA-10 | REGRESIÓN: $45.208 → IVA $7.218 siempre, nunca $8.590 (consistencia mayo vs junio) | lib/tax | unit |
+| IVA-11 | brutoDesdeNeto: $27.303 neto → $32.491 bruto; redondea decimales antes | lib/tax | unit |
+| IVA-12 | PROPIEDAD (fast-check): netoDesdeBruto(brutoDesdeNeto(n)) === n ∀ n entero ≥ 0 | lib/tax | property |
 
 ## IVA — cobertura en otras capas (S-20 a S-27, I-405, I-REC-10 a I-REC-12)
 
@@ -2825,3 +2827,4 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | I-857…858 | Backfill: REGRESIÓN no duplica asientos con más de 1.000 ventas; error de lectura → 500 sin crear nada | POST /api/contabilidad/backfill | integration |
 | CP-40 | REGRESIÓN: un informe contable que falla muestra un aviso en su pestaña, no montos en $0 | ContabilidadPage | component |
 | I-859…861 | REGRESIÓN costo a granel = proporción del saco (no kg × costo del saco), en ventas y devoluciones: Estado de Resultado, Cierre de Mes y Backfill | /api/contabilidad | integration |
+| I-862 | Producto nuevo creado al recibir una OC guarda costo = brutoDesdeNeto(precio_unitario) (el precio de la OC es neto; el catálogo, con IVA) | PATCH /api/ordenes-compra/[id] | integration |

@@ -9,6 +9,7 @@ jest.mock("@clerk/nextjs/server", () => ({ auth: mockAuth }));
 import * as authModule from "@/lib/auth";
 import * as supabaseModule from "@/lib/supabase";
 import { GET } from "@/app/api/contabilidad/cierre-mes/preview/route";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const STORE_ID = "store-uuid-preview";
 
@@ -220,7 +221,7 @@ describe("GET /api/contabilidad/cierre-mes/preview", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       // (2×2500 + 1×3000) − 1×2500 = 5500
-      expect(body.cogs_estimado).toBe(5500);
+      expect(body.cogs_estimado).toBe(netoDesdeBruto(5500));
       expect(body.asientos_cierre_count).toBe(1);
     });
 
@@ -324,7 +325,7 @@ describe("GET /api/contabilidad/cierre-mes/preview", () => {
       // Si v1 se incluyera indebidamente el resultado sería mayor a 4000
       // (duplicando su COGS ya contabilizado); el valor correcto es SOLO
       // el costo de v2.
-      expect(body.cogs_estimado).toBe(4000);
+      expect(body.cogs_estimado).toBe(netoDesdeBruto(4000));
       expect(body.asientos_cierre_count).toBe(1);
     });
 

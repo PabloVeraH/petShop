@@ -75,6 +75,7 @@ import { CUENTAS } from "@/lib/contabilidad/types";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { syncPurchaseToHub } from "@/lib/hub-sync";
 import { sendBoletaEmail } from "@/lib/email";
+import { netoDesdeBruto } from "@/lib/tax";
 
 function makeRequest(body: object) {
   return new NextRequest("http://localhost/api/ventas", {
@@ -361,14 +362,14 @@ describe("POST /api/ventas — flujo exitoso", () => {
       (l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.COGS.codigo
     );
     expect(lineaCOGS).toBeDefined();
-    expect(lineaCOGS.debito).toBe(8000); // 2 × $4,000 costo
+    expect(lineaCOGS.debito).toBe(netoDesdeBruto(8000)); // 2 × $4,000 costo con IVA
     expect(lineaCOGS.credito).toBe(0);
 
     const lineaInventario = cogsCall.lineas.find(
       (l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.INVENTARIO.codigo
     );
     expect(lineaInventario).toBeDefined();
-    expect(lineaInventario.credito).toBe(8000);
+    expect(lineaInventario.credito).toBe(netoDesdeBruto(8000));
     expect(lineaInventario.debito).toBe(0);
   });
 
@@ -494,12 +495,12 @@ describe("POST /api/ventas — flujo exitoso", () => {
       (l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.COGS.codigo
     );
     expect(lineaCOGS).toBeDefined();
-    expect(lineaCOGS.debito).toBe(8000); // 2 × $4,000 costo
+    expect(lineaCOGS.debito).toBe(netoDesdeBruto(8000)); // 2 × $4,000 costo con IVA
     const lineaInventario = cogsCall.lineas.find(
       (l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.INVENTARIO.codigo
     );
     expect(lineaInventario).toBeDefined();
-    expect(lineaInventario.credito).toBe(8000);
+    expect(lineaInventario.credito).toBe(netoDesdeBruto(8000));
   });
 
   // I-282: REGRESIÓN — el RPC recibe p_numero_comprobante en formato legible (YYYYMMDD-XXXXXXXX),
@@ -1157,7 +1158,7 @@ describe("POST /api/ventas — precio granel (I-60/I-61)", () => {
       .find((a) => a.lineas.some((l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.COGS.codigo));
     expect(cogsCall).toBeDefined();
     const lineaCOGS = cogsCall.lineas.find((l: { cuentaCodigo: string }) => l.cuentaCodigo === CUENTAS.COGS.codigo);
-    expect(lineaCOGS.debito).toBe(1000);
+    expect(lineaCOGS.debito).toBe(netoDesdeBruto(1000));
   });
 
   // I-591 — G8: granel sin peso del saco → 400 sin tocar la BD.
