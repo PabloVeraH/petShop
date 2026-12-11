@@ -1291,3 +1291,69 @@ describe("InventoryPage — búsqueda con espera (C-120)", () => {
     await waitFor(() => expect(llamadasInventario()).toEqual(["/api/inventario?search=LATA"]));
   });
 });
+
+// IV-22 a IV-24 — filtro "Margen bajo": productos con margen (precio y costo con
+// IVA) menor al % escrito, de menor a mayor, con el precio que da ese margen.
+describe("InventoryPage — filtro de margen bajo", () => {
+  const MARGEN_4 = { ...PRODUCTO, id: "m4", nombre: "Margen Cuatro", precio: 10000, costo: 9600 };
+  const PIERDE = { ...PRODUCTO, id: "mn", nombre: "Pierde Plata", precio: 10000, costo: 11000 };
+  const SIN_COSTO = { ...PRODUCTO, id: "sc", nombre: "Sin Costo", costo: null };
+  // Saco 20 kg a $60.000 ($3.000/kg): por saco gana 14,3%, a granel ($3.100/kg) solo 3,2%.
+  const GRANEL = { ...PRODUCTO, id: "gr", nombre: "Saco Granel", precio: 70000, costo: 60000, precio_venta_kg: 3100, peso_gramos: 20000 };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setupFetch([PRODUCTO, MARGEN_4, PIERDE, SIN_COSTO, GRANEL]);
+  });
+
+  const nombresEnTabla = () =>
+    screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")?.textContent);
+
+  it("IV-22: con 5% por defecto lista solo los bajo 5%, de menor a mayor, con margen y precio sugerido", async () => {
+    mockAsAdmin();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Margen bajo" }));
+
+    expect(screen.getByLabelText("Margen mínimo (%)")).toHaveValue(5);
+    expect(nombresEnTabla()).toEqual(["Pierde Plata", "Saco Granel", "Margen Cuatro"]);
+    expect(screen.getByText("-10%")).toBeInTheDocument();
+    expect(screen.getByText("granel 3,2%")).toBeInTheDocument();
+    // 9.600 ÷ (1 − 0,05) = 10.105,26 → $10.106; 11.000 ÷ 0,95 → $11.579; 3.000/kg ÷ 0,95 → $3.158/kg.
+    expect(screen.getByText("$10.106")).toBeInTheDocument();
+    expect(screen.getByText("$11.579")).toBeInTheDocument();
+    expect(screen.getByText("$3.158/kg")).toBeInTheDocument();
+    expect(screen.getByText(/1 producto sin costo no se revisa/)).toBeInTheDocument();
+  });
+
+  it("IV-23: cambiar el % recalcula la lista; un % inválido lo avisa", async () => {
+    mockAsAdmin();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Margen bajo" }));
+
+    fireEvent.change(screen.getByLabelText("Margen mínimo (%)"), { target: { value: "0" } });
+    expect(nombresEnTabla()).toEqual(["Pierde Plata"]);
+
+    fireEvent.change(screen.getByLabelText("Margen mínimo (%)"), { target: { value: "60" } });
+    expect(nombresEnTabla()).toEqual(["Pierde Plata", "Saco Granel", "Margen Cuatro", "Alimento Premium"]);
+    // Alimento Premium: 5.000 ÷ (1 − 0,60) = $12.500
+    expect(screen.getByText("$12.500")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Margen mínimo (%)"), { target: { value: "100" } });
+    expect(screen.getByText("Escribe un margen entre 0 y 99,9")).toBeInTheDocument();
+
+    // Apagar el filtro vuelve a la lista completa.
+    fireEvent.click(screen.getByRole("button", { name: "Margen bajo" }));
+    expect(screen.getByText("Sin Costo")).toBeInTheDocument();
+  });
+
+  // Gate de UX: /api/inventario (con el costo) ya es solo admin en el servidor.
+  it("IV-24: storeWorker no ve el filtro 'Margen bajo' (gate de UX)", async () => {
+    mockAsWorker();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Margen bajo" })).not.toBeInTheDocument();
+  });
+});
