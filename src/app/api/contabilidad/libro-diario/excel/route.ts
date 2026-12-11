@@ -2,7 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
-import { leerAsientos } from "@/lib/contabilidad/lecturas";
+import { leerAsientos, leerFiltroVendedor } from "@/lib/contabilidad/lecturas";
 import { generarExcelLibroDiario } from "@/lib/contabilidad/excel-generator";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio } from "@/lib/dates";
@@ -15,6 +15,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const mes = req.nextUrl.searchParams.get("mes");
   const año = req.nextUrl.searchParams.get("año") ?? String(anioMesNegocio().anio);
@@ -44,8 +47,8 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
-  const buffer = generarExcelLibroDiario(entries ?? [], {
-    periodo,
+  const buffer = generarExcelLibroDiario((entries ?? []).filter((e) => !filtro || filtro.incluye(e)), {
+    periodo: filtro ? `${periodo} — Vendedor: ${filtro.nombre}` : periodo,
     empresa: store?.name ?? "",
     rut: store?.rut ?? "",
   });

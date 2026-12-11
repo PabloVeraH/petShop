@@ -2,7 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
-import { agruparLineas, leerAsientos, leerLineas } from "@/lib/contabilidad/lecturas";
+import { agruparLineas, leerAsientos, leerFiltroVendedor, leerLineas } from "@/lib/contabilidad/lecturas";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio, hoyNegocioISO } from "@/lib/dates";
 
@@ -14,6 +14,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const mes = req.nextUrl.searchParams.get("mes");
   const año = req.nextUrl.searchParams.get("año") ?? String(anioMesNegocio().anio);
@@ -57,7 +60,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   if (errAsientos || errLineas) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
   const lineasPorAsiento = agruparLineas(lineas ?? []);
-  const asientos = (entries ?? []).map((e) => ({ ...e, detalles: lineasPorAsiento.get(e.id) ?? [] }));
+  const asientos = (entries ?? []).filter((e) => !filtro || filtro.incluye(e)).map((e) => ({ ...e, detalles: lineasPorAsiento.get(e.id) ?? [] }));
 
   const totalDebitos = asientos.reduce((s, e) => s + Number(e.total_debito), 0);
   const totalCreditos = asientos.reduce((s, e) => s + Number(e.total_credito), 0);
@@ -72,6 +75,8 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
       rut: store?.rut ?? "",
     },
     asientos,
+    // Antes del filtro de vendedor: el cierre es de toda la tienda.
+    periodo_cerrado: (entries ?? []).some((e) => e.tipo_movimiento === "CIERRE_MES"),
     resumen: {
       // Usar el largo de lo leído: leerAsientos trae todas las páginas.
       // No depende de dbCount de PostgREST que puede ser incorrecto

@@ -4,6 +4,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { generarHtmlEstadoResultado } from "@/lib/contabilidad/html-estado-resultado";
 import { calcularDatosEstadoResultado } from "@/lib/contabilidad/estado-resultado";
+import { leerFiltroVendedor } from "@/lib/contabilidad/lecturas";
+import { esc } from "@/lib/email";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio, hoyNegocioISO } from "@/lib/dates";
 
@@ -15,6 +17,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const mes = req.nextUrl.searchParams.get("mes");
   const año = req.nextUrl.searchParams.get("año") ?? String(anioMesNegocio().anio);
@@ -44,7 +49,8 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     supabase,
     store_id,
     desde,
-    hasta
+    hasta,
+    filtro
   );
 
   const totalIngresosOp = ventaProductos - devoluciones;
@@ -52,7 +58,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const utilidadNeta = utilidadBruta;
 
   const html = generarHtmlEstadoResultado({
-    periodo,
+    periodo: filtro ? `${periodo} — Vendedor: ${esc(filtro.nombre)}` : periodo,
     fecha_elaboracion: hoyNegocioISO(),
     empresa: { nombre: store?.name ?? "", rut: store?.rut ?? "" },
     ingresos: {

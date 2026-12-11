@@ -42,9 +42,11 @@
  * CP-38  Envío válido incluye la fecha del aporte en el body del POST
  * CP-39  REGRESIÓN (ticket 6a77ed665c4d8a8c726111ac) — 409 de período cerrado muestra mensaje accionable sin cerrar el modal
  * CP-40  REGRESIÓN — un informe que falla (500) muestra un aviso en cada tab, no montos en $0
+ * CVD-C-01…05  Filtro "Vendedor": opciones, pide los 3 informes y exporta con el vendedor,
+ *              "Sin vendedor", período cerrado desde la API, errores visibles
  */
 import "@testing-library/jest-dom";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -373,6 +375,7 @@ describe("ContabilidadPage — Cierre de Mes: modal y feedback", () => {
           esta_balanceado: true,
         },
       ],
+      periodo_cerrado: true,
       resumen: { total_asientos: 6, total_debitos: 55000, total_creditos: 55000, balanceado: true },
     };
 
@@ -407,6 +410,7 @@ describe("ContabilidadPage — Cierre de Mes: modal y feedback", () => {
           esta_balanceado: true,
         },
       ],
+      periodo_cerrado: true,
       resumen: { total_asientos: 6, total_debitos: 55000, total_creditos: 55000, balanceado: true },
     };
 
@@ -473,6 +477,7 @@ describe("ContabilidadPage — Cierre de Mes: modal y feedback", () => {
               total_credito: 5000,
               esta_balanceado: true,
             }],
+            periodo_cerrado: true,
             resumen: { total_asientos: 6, total_debitos: 55000, total_creditos: 55000, balanceado: true },
           }),
         });
@@ -1249,5 +1254,113 @@ describe("ContabilidadPage — Aporte de Capital (CP-32 a CP-36)", () => {
       expect(screen.getByText(/El período 2026-08 ya está cerrado/i)).toBeInTheDocument();
     });
     expect(screen.getByText(/Registrar Aporte de Capital/i)).toBeInTheDocument();
+  });
+});
+
+// ── Filtro por vendedor ──────────────────────────────────────────────────────
+
+describe("ContabilidadPage — filtro por vendedor", () => {
+  const WORKERS = [
+    { clerk_id: "user_ana", nombre: "Ana", email: "ana@x.cl" },
+    { clerk_id: "user_beto", nombre: "  ", email: "beto@x.cl" },
+  ];
+  const urls = () => (global.fetch as jest.Mock).mock.calls.map((c) => String(c[0]));
+  const selector = () => screen.getByLabelText("Vendedor") as HTMLSelectElement;
+
+  function fetchConWorkers(workers: unknown = WORKERS, informe?: (url: string) => object | null) {
+    (global.fetch as jest.Mock).mockImplementation((url: string) => {
+      if (String(url) === "/api/workers") return Promise.resolve({ ok: true, status: 200, json: async () => workers });
+      const propio = informe?.(String(url));
+      if (propio) return Promise.resolve(propio);
+      return defaultFetchMock(url);
+    });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (global.fetch as jest.Mock).mockReset();
+    mockAdminRole = "storeAdmin";
+    mockLibroDiarioResponse = {
+      periodo: "junio 2026",
+      desde: "2026-06-01",
+      hasta: "2026-06-30",
+      empresa: { nombre: "PetShop Test", rut: "76.000.000-0" },
+      asientos: [],
+      resumen: { total_asientos: 0, total_debitos: 0, total_creditos: 0, balanceado: true },
+    };
+  });
+
+  it("CVD-C-01: muestra Todos, Sin vendedor y los vendedores de la tienda (nombre o correo)", async () => {
+    fetchConWorkers();
+    setup();
+
+    await waitFor(() => expect(screen.getByRole("option", { name: "Ana" })).toBeInTheDocument());
+    expect(screen.getByRole("option", { name: "beto@x.cl" })).toHaveValue("user_beto");
+    expect(within(selector()).getByRole("option", { name: "Todos" })).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Sin vendedor" })).toHaveValue("sin-vendedor");
+    expect(selector()).toHaveValue("");
+    // Sin filtro los informes se piden como antes.
+    expect(urls().filter((u) => u.includes("/api/contabilidad/")).every((u) => !u.includes("vendedor="))).toBe(true);
+  });
+
+  it("CVD-C-02: al elegir un vendedor se recalculan las 3 pestañas y las exportaciones llevan el filtro", async () => {
+    fetchConWorkers();
+    setup();
+    await waitFor(() => expect(screen.getByRole("option", { name: "Ana" })).toBeInTheDocument());
+
+    fireEvent.change(selector(), { target: { value: "user_ana" } });
+
+    await waitFor(() => expect(urls()).toContainEqual(expect.stringMatching(/\/api\/contabilidad\/libro-diario\?.*&vendedor=user_ana$/)));
+    expect(screen.getByText(/Solo ventas, anulaciones y devoluciones de este vendedor/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "PDF" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+    expect(screen.getByRole("button", { name: "Excel" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Balance de Comprobación/i }));
+    await waitFor(() => expect(urls()).toContainEqual(expect.stringMatching(/\/api\/contabilidad\/balance-prueba\?fecha=.*&vendedor=user_ana$/)));
+    expect(screen.getByRole("button", { name: "PDF" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+    expect(screen.getByRole("button", { name: "Excel" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Estado de Resultado/i }));
+    await waitFor(() => expect(urls()).toContainEqual(expect.stringMatching(/\/api\/contabilidad\/estado-resultado\?.*&vendedor=user_ana$/)));
+    expect(screen.getByRole("button", { name: "PDF" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+    expect(screen.getByRole("button", { name: "Excel" }).closest("a")).toHaveAttribute("href", expect.stringContaining("&vendedor=user_ana"));
+
+    // Volver a "Todos" quita el filtro.
+    fireEvent.change(selector(), { target: { value: "" } });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "PDF" }).closest("a")).not.toHaveAttribute("href", expect.stringContaining("vendedor="))
+    );
+  });
+
+  it("CVD-C-03: 'Sin vendedor' pide los informes con vendedor=sin-vendedor", async () => {
+    fetchConWorkers();
+    setup();
+
+    fireEvent.change(selector(), { target: { value: "sin-vendedor" } });
+
+    await waitFor(() => expect(urls()).toContainEqual(expect.stringMatching(/libro-diario\?.*&vendedor=sin-vendedor$/)));
+  });
+
+  it("CVD-C-04: el período cerrado lo informa la API aunque el filtro oculte el asiento de cierre", async () => {
+    mockLibroDiarioResponse = { ...mockLibroDiarioResponse, asientos: [], periodo_cerrado: true };
+    fetchConWorkers();
+    setup();
+    fireEvent.change(selector(), { target: { value: "user_ana" } });
+
+    await waitFor(() => expect(screen.getByText(/✓ Cerrado/i)).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Cierre de Mes/i })).toBeDisabled();
+  });
+
+  it("CVD-C-05: si la lista de vendedores falla el filtro sigue usable; un informe filtrado que falla muestra el aviso", async () => {
+    fetchConWorkers({ error: "Error interno" }, (url) =>
+      url.includes("vendedor=sin-vendedor") ? { ok: false, status: 404, json: async () => ({ error: "Vendedor no encontrado" }) } : null
+    );
+    setup();
+    await waitFor(() => expect(urls()).toContain("/api/workers"));
+    expect(within(selector()).getAllByRole("option").map((o) => o.textContent)).toEqual(["Todos", "Sin vendedor"]);
+
+    fireEvent.change(selector(), { target: { value: "sin-vendedor" } });
+
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/No se pudo cargar el informe/i));
   });
 });

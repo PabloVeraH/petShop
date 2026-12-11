@@ -3,6 +3,7 @@ import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { calcularDatosEstadoResultado } from "@/lib/contabilidad/estado-resultado";
+import { leerFiltroVendedor } from "@/lib/contabilidad/lecturas";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio } from "@/lib/dates";
 
@@ -14,6 +15,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const { data: store } = await supabase
     .from("stores")
@@ -47,7 +51,8 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     supabase,
     store_id,
     desde,
-    hasta
+    hasta,
+    filtro
   );
 
   const totalIngresosOp = ventaProductos - devoluciones;

@@ -2,7 +2,7 @@ import { createServiceClient } from "@/lib/supabase";
 import { costoLinea, type ProductoCosto } from "@/lib/granel";
 import { inicioDiaNegocio, sumarDiasISO } from "@/lib/dates";
 import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
-import { leerLineas } from "./lecturas";
+import { leerLineas, SIN_VENDEDOR, type FiltroVendedor } from "./lecturas";
 import { CUENTAS } from "./types";
 
 const INGRESOS_CODIGOS = [CUENTAS.VENTAS.codigo];
@@ -66,25 +66,25 @@ export async function calcularCostoVentaActual(
   supabase: ReturnType<typeof createServiceClient>,
   store_id: string,
   desde: string,
-  hasta: string
+  hasta: string,
+  vendedor?: string | null
 ): Promise<number> {
   // Observabilidad §20.5: un fallo de query aquí degrada SILENCIOSO (data →
   // null → COGS 0 → fallback a journal_detail sin señal). Se loguea el error
   // para que una regresión de ground truth no quede invisible, sin cambiar el
   // comportamiento: el reporte sigue cayendo al fallback en vez de romper.
   const { inicio, fin } = rangoPeriodo(desde, hasta);
-  const { data: ventas, error: errVentas } = await leerPaginas<{ id: string }>((a, b) =>
-    supabase
+  const { data: ventas, error: errVentas } = await leerPaginas<{ id: string }>((a, b) => {
+    let q = supabase
       .from("ventas")
       .select("id")
       .eq("store_id", store_id)
       .neq("estado", "anulada")
       .gte("created_at", inicio)
-      .lt("created_at", fin)
-      .order("created_at")
-      .order("id")
-      .range(a, b)
-  );
+      .lt("created_at", fin);
+    if (vendedor) q = vendedor === SIN_VENDEDOR ? q.is("worker_clerk_id", null) : q.eq("worker_clerk_id", vendedor);
+    return q.order("created_at").order("id").range(a, b);
+  });
   if (errVentas) console.error("[contabilidad] Error consultando ventas para COGS ground truth:", mensaje(errVentas));
 
   const ventaIds = (ventas ?? []).map((v) => v.id);
@@ -102,18 +102,18 @@ export async function calcularCostoVentaActual(
 
   const costoVentas = (items ?? []).reduce((sum, item) => sum + costoLinea(item.cantidad, item.es_granel, item.productos), 0);
 
-  const { data: notas, error: errNotas } = await leerPaginas<{ id: string }>((a, b) =>
-    supabase
+  const { data: notas, error: errNotas } = await leerPaginas<{ id: string }>((a, b) => {
+    let q = supabase
       .from("notas_credito")
-      .select("id, ventas!inner(estado)")
+      .select("id, ventas!inner(estado, worker_clerk_id)")
       .eq("store_id", store_id)
       .neq("ventas.estado", "anulada")
       .gte("created_at", inicio)
-      .lt("created_at", fin)
-      .order("created_at")
-      .order("id")
-      .range(a, b)
-  );
+      .lt("created_at", fin);
+    // La devolución se atribuye al vendedor de la venta (como en /vendedores).
+    if (vendedor) q = vendedor === SIN_VENDEDOR ? q.is("ventas.worker_clerk_id", null) : q.eq("ventas.worker_clerk_id", vendedor);
+    return q.order("created_at").order("id").range(a, b);
+  });
   if (errNotas) console.error("[contabilidad] Error consultando notas_credito para COGS ground truth:", mensaje(errNotas));
 
   const notaIds = (notas ?? []).map((n) => n.id);
@@ -152,16 +152,18 @@ export async function calcularDatosEstadoResultado(
   supabase: ReturnType<typeof createServiceClient>,
   store_id: string,
   desde: string,
-  hasta: string
+  hasta: string,
+  filtro?: FiltroVendedor | null
 ): Promise<DatosEstadoResultado> {
-  let costoVenta = await calcularCostoVentaActual(supabase, store_id, desde, hasta);
+  let costoVenta = await calcularCostoVentaActual(supabase, store_id, desde, hasta, filtro?.id);
 
   // Sin las líneas no hay ingresos que informar: se lanza (el endpoint responde
   // 500) en vez de mostrar $0 como si no hubiera ventas.
-  const { data: detalles, error } = await leerLineas(supabase, store_id, desde, hasta);
-  if (error || !detalles) {
+  const { data: lineas, error } = await leerLineas(supabase, store_id, desde, hasta);
+  if (error || !lineas) {
     throw new Error(`[contabilidad] No se pudieron leer los asientos del período: ${mensaje(error)}`);
   }
+  const detalles = filtro ? lineas.filter((l) => filtro.incluye(l.journal_entries)) : lineas;
 
   let ventaProductos = 0;
   let devoluciones = 0;

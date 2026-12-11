@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { generarExcelEstadoResultado } from "@/lib/contabilidad/excel-generator";
 import { calcularDatosEstadoResultado } from "@/lib/contabilidad/estado-resultado";
+import { leerFiltroVendedor } from "@/lib/contabilidad/lecturas";
 import { withErrorLogging } from "@/lib/audit";
 import { anioMesNegocio } from "@/lib/dates";
 
@@ -15,6 +16,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const mes = req.nextUrl.searchParams.get("mes");
   const año = req.nextUrl.searchParams.get("año") ?? String(anioMesNegocio().anio);
@@ -44,14 +48,15 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     supabase,
     store_id,
     desde,
-    hasta
+    hasta,
+    filtro
   );
 
   const totalIngresosOp = ventaProductos - devoluciones;
   const utilidadNeta = totalIngresosOp - costoVenta;
 
   const buffer = generarExcelEstadoResultado({
-    periodo: periodoLabel,
+    periodo: filtro ? `${periodoLabel} — Vendedor: ${filtro.nombre}` : periodoLabel,
     empresa: { nombre: store?.name ?? "", rut: store?.rut ?? "" },
     ingresos: {
       venta_productos: Math.round(ventaProductos * 100) / 100,

@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { ModalOverlay } from "@/components/ui/modal-overlay";
 import { useAdminAuth } from "@/hooks/useAdminAuth";
 import type { CierreMesPreview } from "@/lib/contabilidad/cierre-mes";
+
+// Mismo valor que SIN_VENDEDOR de lib/contabilidad/lecturas (server-only).
+const SIN_VENDEDOR = "sin-vendedor";
 
 type Asiento = {
   id: string;
@@ -36,6 +39,7 @@ type LibroDiarioResumen = {
   hasta: string;
   empresa: { nombre: string; rut: string };
   asientos: Asiento[];
+  periodo_cerrado?: boolean;
   resumen: {
     total_asientos: number;
     total_debitos: number;
@@ -102,6 +106,8 @@ export default function ContabilidadPage() {
   const [año, setAño] = useState(String(hoy.getFullYear()));
   const [mes, setMes] = useState(String(hoy.getMonth() + 1).padStart(2, "0"));
   const [canal, setCanal] = useState("");
+  // "" = todos; SIN_VENDEDOR = ventas sin vendedor asignado.
+  const [vendedor, setVendedor] = useState("");
   const [tab, setTab] = useState<"libro" | "balance" | "resultado">("libro");
   const [showCierreConfirm, setShowCierreConfirm] = useState(false);
   const [cierreResult, setCierreResult] = useState<CierreResultado | null>(null);
@@ -126,29 +132,39 @@ export default function ContabilidadPage() {
   const [aporteError, setAporteError] = useState<string | null>(null);
   const [aporteSuccess, setAporteSuccess] = useState<{ monto: number; cuentaDestino: "caja" | "banco" } | null>(null);
 
-  const params = mes ? `mes=${Number(mes)}&año=${año}` : `año=${año}`;
+  const qVendedor = vendedor ? `&vendedor=${encodeURIComponent(vendedor)}` : "";
+  const params = (mes ? `mes=${Number(mes)}&año=${año}` : `año=${año}`) + qVendedor;
+
+  const { data: vendedores } = useQuery<Array<{ clerk_id: string; nombre: string | null; email?: string }>>({
+    queryKey: ["workers"],
+    queryFn: async () => {
+      const r = await fetch("/api/workers");
+      const data = r.ok ? await r.json() : [];
+      return Array.isArray(data) ? data : [];
+    },
+  });
 
   const { data: libro, isLoading: loadingLibro, isError: errorLibro } = useQuery<LibroDiarioResumen>({
-    queryKey: ["libro-diario", año, mes, canal],
+    queryKey: ["libro-diario", año, mes, canal, vendedor],
     queryFn: () => {
-      const url = `/api/contabilidad/libro-diario?mes=${Number(mes)}&año=${año}${canal ? `&canal=${canal}` : ""}`;
+      const url = `/api/contabilidad/libro-diario?mes=${Number(mes)}&año=${año}${canal ? `&canal=${canal}` : ""}${qVendedor}`;
       return leerInforme(url);
     },
   });
 
   const { data: balance, isLoading: loadingBalance, isError: errorBalance } = useQuery({
-    queryKey: ["balance-prueba", año, mes],
+    queryKey: ["balance-prueba", año, mes, vendedor],
     queryFn: () => {
       const hasta = mes
         ? `${año}-${mes.padStart(2, "0")}-${new Date(Number(año), Number(mes), 0).getDate()}`
         : `${año}-12-31`;
-      return leerInforme(`/api/contabilidad/balance-prueba?fecha=${hasta}`);
+      return leerInforme(`/api/contabilidad/balance-prueba?fecha=${hasta}${qVendedor}`);
     },
     enabled: tab === "balance",
   });
 
   const { data: resultado, isLoading: loadingResultado, isError: errorResultado } = useQuery({
-    queryKey: ["estado-resultado", año, mes],
+    queryKey: ["estado-resultado", año, mes, vendedor],
     queryFn: () => leerInforme(`/api/contabilidad/estado-resultado?${params}`),
     enabled: tab === "resultado",
   });
@@ -258,9 +274,8 @@ export default function ContabilidadPage() {
     },
   });
 
-  const periodoCerrado = useMemo(() => {
-    return (libro?.asientos ?? []).some(a => a.tipo_movimiento === "CIERRE_MES");
-  }, [libro]);
+  // Lo calcula la API sin el filtro de vendedor: el cierre es de toda la tienda.
+  const periodoCerrado = !!libro?.periodo_cerrado;
 
   const meses = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -333,13 +348,13 @@ export default function ContabilidadPage() {
           {tab === "libro" && (
             <>
               <a
-                href={`/api/contabilidad/libro-diario/pdf?mes=${Number(mes)}&año=${año}`}
+                href={`/api/contabilidad/libro-diario/pdf?mes=${Number(mes)}&año=${año}${qVendedor}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <Button variant="outline" size="sm">PDF</Button>
               </a>
-              <a href={`/api/contabilidad/libro-diario/excel?mes=${Number(mes)}&año=${año}`}>
+              <a href={`/api/contabilidad/libro-diario/excel?mes=${Number(mes)}&año=${año}${qVendedor}`}>
                 <Button variant="outline" size="sm">Excel</Button>
               </a>
             </>
@@ -347,14 +362,14 @@ export default function ContabilidadPage() {
           {tab === "balance" && (
             <>
               <a
-                href={`/api/contabilidad/balance-prueba/pdf?fecha=${año}-${mes}-${new Date(Number(año), Number(mes), 0).getDate()}`}
+                href={`/api/contabilidad/balance-prueba/pdf?fecha=${año}-${mes}-${new Date(Number(año), Number(mes), 0).getDate()}${qVendedor}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <Button variant="outline" size="sm">PDF</Button>
               </a>
               <a
-                href={`/api/contabilidad/balance-prueba/excel?mes=${Number(mes)}&año=${año}&fecha=${año}-${mes}-${new Date(Number(año), Number(mes), 0).getDate()}`}
+                href={`/api/contabilidad/balance-prueba/excel?mes=${Number(mes)}&año=${año}&fecha=${año}-${mes}-${new Date(Number(año), Number(mes), 0).getDate()}${qVendedor}`}
               >
                 <Button variant="outline" size="sm">Excel</Button>
               </a>
@@ -363,13 +378,13 @@ export default function ContabilidadPage() {
           {tab === "resultado" && (
             <>
               <a
-                href={`/api/contabilidad/estado-resultado/pdf?mes=${Number(mes)}&año=${año}`}
+                href={`/api/contabilidad/estado-resultado/pdf?${params}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 <Button variant="outline" size="sm">PDF</Button>
               </a>
-              <a href={`/api/contabilidad/estado-resultado/excel?mes=${Number(mes)}&año=${año}`}>
+              <a href={`/api/contabilidad/estado-resultado/excel?${params}`}>
                 <Button variant="outline" size="sm">Excel</Button>
               </a>
             </>
@@ -417,7 +432,29 @@ export default function ContabilidadPage() {
               ))}
             </select>
           </div>
+          <div>
+            <label htmlFor="filtro-vendedor" className="text-xs font-medium text-gray-600 block mb-1">Vendedor</label>
+            <select
+              id="filtro-vendedor"
+              value={vendedor}
+              onChange={(e) => setVendedor(e.target.value)}
+              className="rounded border border-gray-300 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+            >
+              <option value="">Todos</option>
+              <option value={SIN_VENDEDOR}>Sin vendedor</option>
+              {(vendedores ?? []).map((v) => (
+                <option key={v.clerk_id} value={v.clerk_id}>
+                  {v.nombre?.trim() || v.email || v.clerk_id}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="text-sm text-gray-500">
+            {vendedor && (
+              <div className="text-xs text-amber-700">
+                Solo ventas, anulaciones y devoluciones de este vendedor.
+              </div>
+            )}
             {tab === "balance" ? (
               <>Acumulado hasta: <strong>{
                 mes

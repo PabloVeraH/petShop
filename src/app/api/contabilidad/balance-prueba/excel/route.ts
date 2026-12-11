@@ -2,7 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
-import { leerLineas } from "@/lib/contabilidad/lecturas";
+import { leerFiltroVendedor, leerLineas } from "@/lib/contabilidad/lecturas";
 import { generarExcelBalance } from "@/lib/contabilidad/excel-generator";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
@@ -16,6 +16,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const fecha = req.nextUrl.searchParams.get("fecha") ?? hoyNegocioISO();
   const mes = req.nextUrl.searchParams.get("mes");
@@ -38,7 +41,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   if (error) return NextResponse.json({ error: "Error interno del servidor" }, { status: 500 });
 
   const cuentaMap: Record<string, { nombre: string; tipo: string; debitos: number; creditos: number }> = {};
-  for (const r of detalles ?? []) {
+  for (const r of (detalles ?? []).filter((l) => !filtro || filtro.incluye(l.journal_entries))) {
     if (!cuentaMap[r.cuenta_codigo]) {
       cuentaMap[r.cuenta_codigo] = { nombre: r.cuenta_nombre, tipo: getCuentaTipo(r.cuenta_codigo, r.cuenta_tipo ?? ""), debitos: 0, creditos: 0 };
     }
@@ -58,7 +61,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     }));
 
   const buffer = generarExcelBalance(cuentas, {
-    periodo,
+    periodo: filtro ? `${periodo} — Vendedor: ${filtro.nombre}` : periodo,
     fecha,
     empresa: store?.name ?? "",
     rut: store?.rut ?? "",

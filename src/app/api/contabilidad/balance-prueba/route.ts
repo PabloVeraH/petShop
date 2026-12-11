@@ -2,7 +2,7 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
-import { leerLineas } from "@/lib/contabilidad/lecturas";
+import { leerFiltroVendedor, leerLineas } from "@/lib/contabilidad/lecturas";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
 import { hoyNegocioISO } from "@/lib/dates";
@@ -15,6 +15,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const denegado = await exigirStoreAdmin(store_id);
   if (denegado) return denegado;
   const supabase = createServiceClient();
+
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
 
   const fecha = req.nextUrl.searchParams.get("fecha") ?? hoyNegocioISO();
   const desde = req.nextUrl.searchParams.get("desde") ?? "1970-01-01";
@@ -33,7 +36,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
     creditos: number;
   }> = {};
 
-  for (const d of detalles ?? []) {
+  for (const d of (detalles ?? []).filter((l) => !filtro || filtro.incluye(l.journal_entries))) {
     if (!cuentaMap[d.cuenta_codigo]) {
       cuentaMap[d.cuenta_codigo] = {
         codigo: d.cuenta_codigo,

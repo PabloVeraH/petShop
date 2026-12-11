@@ -2,7 +2,8 @@ import { exigirStoreAdmin } from "@/lib/admin-check";
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
-import { leerLineas } from "@/lib/contabilidad/lecturas";
+import { leerFiltroVendedor, leerLineas } from "@/lib/contabilidad/lecturas";
+import { esc } from "@/lib/email";
 import { generarHtmlBalancePrueba } from "@/lib/contabilidad/html-balance-prueba";
 import { getCuentaTipo } from "@/lib/contabilidad/types";
 import { withErrorLogging } from "@/lib/audit";
@@ -17,6 +18,9 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   if (denegado) return denegado;
   const supabase = createServiceClient();
 
+  const filtro = await leerFiltroVendedor(supabase, store_id, req.nextUrl.searchParams.get("vendedor"));
+  if (filtro instanceof NextResponse) return filtro;
+
   const fecha = req.nextUrl.searchParams.get("fecha") ?? hoyNegocioISO();
   const desde = req.nextUrl.searchParams.get("desde") ?? "1970-01-01";
 
@@ -29,9 +33,10 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
 
   let cuentas: Array<{ codigo: string; nombre: string; tipo: string; debitos: number; creditos: number; saldo: number }> = [];
 
-  if (detalles && detalles.length > 0) {
+  const lineas = (detalles ?? []).filter((l) => !filtro || filtro.incluye(l.journal_entries));
+  if (lineas.length > 0) {
     const cuentaMap: Record<string, { codigo: string; nombre: string; tipo: string; debitos: number; creditos: number }> = {};
-    for (const d of detalles) {
+    for (const d of lineas) {
       if (!cuentaMap[d.cuenta_codigo]) {
         cuentaMap[d.cuenta_codigo] = { codigo: d.cuenta_codigo, nombre: d.cuenta_nombre, tipo: getCuentaTipo(d.cuenta_codigo, d.cuenta_tipo ?? ""), debitos: 0, creditos: 0 };
       }
@@ -53,7 +58,7 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const totalCreditos = cuentas.reduce((s, c) => s + c.creditos, 0);
 
   const html = generarHtmlBalancePrueba({
-    periodo: `Hasta ${fecha}`,
+    periodo: filtro ? `Hasta ${fecha} — Vendedor: ${esc(filtro.nombre)}` : `Hasta ${fecha}`,
     fecha,
     fecha_elaboracion: hoyNegocioISO(),
     empresa: { nombre: store?.name ?? "", rut: store?.rut ?? "" },
