@@ -581,7 +581,7 @@ export default function InventoryPage() {
                 { label: "SKU *", key: "sku" as const, placeholder: "PRD-001", required: true },
                 { label: "Código de barra", key: "codigo_barra" as const, placeholder: "7891234567890" },
                 { label: "Precio venta c/IVA *", key: "precio" as const, placeholder: "19990", type: "number", required: true },
-                { label: "Costo (opcional)", key: "costo" as const, placeholder: "12000", type: "number" },
+                { label: "Costo c/IVA (opcional)", key: "costo" as const, placeholder: "12000", type: "number" },
                 { label: "Stock inicial", key: "stock" as const, placeholder: "0", type: "number" },
                 { label: "Stock mínimo", key: "stock_minimo" as const, placeholder: "5", type: "number" },
                 { label: "Marca", key: "marca" as const, placeholder: "ProCan" },

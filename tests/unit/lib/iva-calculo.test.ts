@@ -15,7 +15,7 @@
  * lib/email.ts, lib/reports/pdf-generator.ts, lib/contabilidad/generador-asientos.ts
  */
 import fc from "fast-check";
-import { IVA_RATE, extraerIva, netoDesdeBruto } from "@/lib/tax";
+import { IVA_RATE, extraerIva, netoDesdeBruto, brutoDesdeNeto } from "@/lib/tax";
 
 describe("IVA — fórmula de extracción (IVA-01 a IVA-06)", () => {
 
@@ -97,5 +97,21 @@ describe("IVA — con descuento aplicado (IVA-09 a IVA-10)", () => {
   it("IVA-10: $45.208 bruto → IVA $7.218 siempre, nunca $8.590", () => {
     expect(extraerIva(45208)).toBe(7218);
     expect(extraerIva(45208)).not.toBe(8590);
+  });
+});
+
+// Costos: el catálogo guarda el costo con IVA; solo el precio de una factura
+// de proveedor (OC) llega neto y se convierte con brutoDesdeNeto.
+describe("IVA — neto a bruto (IVA-11 a IVA-12)", () => {
+  it("IVA-11: $27.303 neto → $32.491 bruto; los decimales se redondean antes", () => {
+    expect(brutoDesdeNeto(27303)).toBe(32491);
+    expect(brutoDesdeNeto(27303.4)).toBe(32491);
+    expect(brutoDesdeNeto(0)).toBe(0);
+  });
+
+  it("IVA-12: netoDesdeBruto(brutoDesdeNeto(n)) === n para todo neto entero", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 1_000_000_000 }), (n) => netoDesdeBruto(brutoDesdeNeto(n)) === n)
+    );
   });
 });

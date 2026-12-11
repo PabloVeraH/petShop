@@ -5,6 +5,7 @@
 import { NextRequest, after } from "next/server";
 import { crearAsiento } from "@/lib/contabilidad/generador-asientos";
 import { CUENTAS } from "@/lib/contabilidad/types";
+import { netoDesdeBruto } from "@/lib/tax";
 
 jest.mock("next/server", () => {
   const actual = jest.requireActual("next/server");
@@ -610,8 +611,8 @@ describe("POST /api/notas-credito", () => {
     );
     expect(lineaCogs).toBeDefined();
     expect(lineaCogs.debito).toBe(0);
-    expect(lineaCogs.credito).toBe(1500);
-    expect(lineaInv.debito).toBe(1500);
+    expect(lineaCogs.credito).toBe(netoDesdeBruto(1500));
+    expect(lineaInv.debito).toBe(netoDesdeBruto(1500));
     expect(lineaInv.credito).toBe(0);
   });
 

@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase";
 import { costoLinea, type ProductoCosto } from "@/lib/granel";
+import { netoDesdeBruto } from "@/lib/tax";
 import { inicioDiaNegocio, sumarDiasISO } from "@/lib/dates";
 import { leerPaginas, leerPorIds } from "@/lib/reports/paginas";
 import { leerLineas, SIN_VENDEDOR, type FiltroVendedor } from "./lecturas";
@@ -117,7 +118,8 @@ export async function calcularCostoVentaActual(
   if (errNotas) console.error("[contabilidad] Error consultando notas_credito para COGS ground truth:", mensaje(errNotas));
 
   const notaIds = (notas ?? []).map((n) => n.id);
-  if (notaIds.length === 0) return costoVentas;
+  // productos.costo es con IVA; las ventas del informe son netas.
+  if (notaIds.length === 0) return netoDesdeBruto(costoVentas);
 
   const { data: ncItems, error: errNcItems } = await leerPorIds<DevueltoConCosto>(notaIds, (lote, a, b) =>
     supabase
@@ -139,7 +141,7 @@ export async function calcularCostoVentaActual(
   // (cogsDebits - cogsCredits puede ser negativo en períodos donde las
   // devoluciones superan a las ventas). Forzar 0 aquí ocultaría ese efecto y
   // además dispararía el fallback por el chequeo costoVenta === 0.
-  return costoVentas - costoDevuelto;
+  return netoDesdeBruto(costoVentas) - netoDesdeBruto(costoDevuelto);
 }
 
 // Datos compartidos por el reporte JSON (estado-resultado/route.ts), el PDF

@@ -545,6 +545,20 @@ describe("InventoryPage — formulario de producto", () => {
     expect(bodyDelPatch()).toHaveProperty("codigo_barra", "");
     await waitFor(() => expect(screen.queryByText(`Editar: ${PRODUCTO.nombre}`)).not.toBeInTheDocument());
   });
+
+  // El costo se anota con IVA, igual que el precio: evita que se ingrese el neto de la factura.
+  it("FP-17: el campo costo indica que va con IVA, al crear y al editar", async () => {
+    setupEdicion(PRODUCTO);
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+
+    fireEvent.click(screen.getByRole("button", { name: /\+ Nuevo producto/i }));
+    expect(screen.getByText("Costo c/IVA (opcional)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    await waitFor(() => screen.getByText(PRODUCTO.nombre));
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByText("Costo c/IVA (opcional)")).toBeInTheDocument();
+  });
 });
 
 describe("InventoryPage — acciones responsivas", () => {

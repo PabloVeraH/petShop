@@ -7,6 +7,7 @@ import {
   lineasAnulacionCOGS,
 } from "@/lib/contabilidad/generador-asientos";
 import { fechaNegocioDeTimestamp } from "@/lib/dates";
+import { netoDesdeBruto } from "@/lib/tax";
 
 export interface VentaAnulada {
   id: string;
@@ -133,7 +134,7 @@ export async function anularVenta(
           referenciaId: ventaId,
           referenciaNomero: numeroRef,
           descripcion: `Reverso COGS anulación ${numeroRef}`,
-          lineas: lineasAnulacionCOGS(Math.round(costoTotal)),
+          lineas: lineasAnulacionCOGS(netoDesdeBruto(costoTotal)), // costo con IVA → neto
           usuarioId: userId ?? undefined,
         });
         if (!reverso) console.error(`[contabilidad] Reverso COGS NO CREADO para venta ${numeroRef}`);

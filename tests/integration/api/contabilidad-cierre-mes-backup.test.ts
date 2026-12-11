@@ -25,6 +25,7 @@ jest.mock("@clerk/nextjs/server", () => ({ auth: mockAuth }));
 import * as authModule from "@/lib/auth";
 import * as supabaseModule from "@/lib/supabase";
 import { POST } from "@/app/api/contabilidad/cierre-mes/route";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const STORE_ID = "store-uuid-backup";
 
@@ -201,7 +202,7 @@ describe("POST /api/contabilidad/cierre-mes — respaldo automático", () => {
     expect(insertArg.snapshot).toEqual(fakeEntries);
     expect(insertArg.total_debitos).toBe(10000);
     expect(insertArg.total_creditos).toBe(10000);
-    expect(insertArg.cogs_estimado).toBe(8000);
+    expect(insertArg.cogs_estimado).toBe(netoDesdeBruto(8000));
   });
 
   // I-356: si el respaldo falla, la mutación irreversible NO debe ejecutarse.

@@ -41,6 +41,7 @@ import * as contabilidad from "@/lib/contabilidad/generador-asientos";
 
 import * as authModule from "@/lib/auth";
 import * as supabaseModule from "@/lib/supabase";
+import { netoDesdeBruto } from "@/lib/tax";
 
 describe("GET /api/ventas/[id]", () => {
   const mockStoreId = "store-1";
@@ -417,7 +418,7 @@ describe("PATCH /api/ventas/[id] - Anular venta", () => {
     });
     // El reverso COGS usa el costo_total devuelto por el RPC — la ruta ya no
     // lo calcula, solo lo pasa (la exclusión NC-aware ocurre dentro del RPC).
-    expect(contabilidad.lineasAnulacionCOGS).toHaveBeenCalledWith(10000);
+    expect(contabilidad.lineasAnulacionCOGS).toHaveBeenCalledWith(netoDesdeBruto(10000));
     expect(contabilidad.crearAsiento).toHaveBeenNthCalledWith(1, expect.objectContaining({
       storeId: mockStoreId,
       tipoMovimiento: "ANULACION_VENTA",

@@ -14,3 +14,13 @@ export function extraerIva(montoBruto: number): number {
 export function netoDesdeBruto(montoBruto: number): number {
   return Math.round(montoBruto) - extraerIva(montoBruto);
 }
+
+/**
+ * Monto bruto de un monto neto, en pesos enteros. Solo para montos que llegan
+ * netos de afuera (precio de una factura de proveedor en una OC); el resto del
+ * sistema ya es bruto. Invariante: netoDesdeBruto(brutoDesdeNeto(n)) === n.
+ */
+export function brutoDesdeNeto(montoNeto: number): number {
+  const neto = Math.round(montoNeto);
+  return neto + Math.round(neto * IVA_RATE);
+}

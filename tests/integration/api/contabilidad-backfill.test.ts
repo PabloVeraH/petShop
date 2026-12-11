@@ -33,6 +33,7 @@ import * as supabaseModule from "@/lib/supabase";
 import { crearAsiento } from "@/lib/contabilidad/generador-asientos";
 import { logAudit } from "@/lib/audit";
 import { POST } from "@/app/api/contabilidad/backfill/route";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const STORE_ID = "store-1111-2222-3333";
 
@@ -415,7 +416,7 @@ describe("POST /api/contabilidad/backfill", () => {
       const cogsCall = (crearAsiento as jest.Mock).mock.calls[1][0];
       expect(cogsCall.descripcion).toMatch(/^Reverso COGS/);
       const lineaCogs = cogsCall.lineas.find((l: { cuentaCodigo: string }) => l.cuentaCodigo === "510101");
-      expect(lineaCogs.credito).toBe(1500); // 3 x $500
+      expect(lineaCogs.credito).toBe(netoDesdeBruto(1500)); // 3 x $500 con IVA
       expect(body.detalle_creados).toContain("NC (COGS):NC-20260601-AAAA1111");
     });
 

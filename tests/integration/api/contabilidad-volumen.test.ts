@@ -38,6 +38,7 @@ import { GET as balanceExcel } from "@/app/api/contabilidad/balance-prueba/excel
 import { GET as previewCierre } from "@/app/api/contabilidad/cierre-mes/preview/route";
 import { POST as cerrarMes } from "@/app/api/contabilidad/cierre-mes/route";
 import { POST as backfill } from "@/app/api/contabilidad/backfill/route";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const TIENDA = "tienda-1";
 const MAX_FILAS = 1000;
@@ -133,8 +134,8 @@ describe("informes contables con muchos asientos", () => {
 
     expect(res.status).toBe(200);
     expect(body.ingresos.venta_productos).toBe(N * 10000);
-    expect(body.gastos.costo_venta).toBe(N * 4000);
-    expect(body.utilidad_neta).toBe(N * 6000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(N * 4000));
+    expect(body.utilidad_neta).toBe(N * 10000 - netoDesdeBruto(N * 4000));
   });
 
   it("I-851: REGRESIÓN — el costo incluye el último día del mes en hora de Chile y excluye el día siguiente", async () => {
@@ -146,7 +147,7 @@ describe("informes contables con muchos asientos", () => {
 
     const body = await (await estadoResultado(get("estado-resultado?mes=11&año=2026"))).json();
 
-    expect(body.gastos.costo_venta).toBe(2 * 4000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(2 * 4000));
   });
 
   it("I-852: si no se pueden leer los asientos responde 500, no ingresos en $0", async () => {
@@ -197,7 +198,7 @@ describe("informes contables con muchos asientos", () => {
     const body = await (await previewCierre(get("cierre-mes/preview?mes=11&año=2026"))).json();
 
     expect(body.numero_asientos).toBe(N * 2 - 1);
-    expect(body.cogs_estimado).toBe(4000);
+    expect(body.cogs_estimado).toBe(netoDesdeBruto(4000));
   });
 
   it("I-856: el cierre se aborta si no puede leer los costos ya contabilizados (los duplicaría)", async () => {
@@ -266,7 +267,7 @@ describe("costo a granel", () => {
 
     const body = await (await estadoResultado(get("estado-resultado?mes=11&año=2026"))).json();
 
-    expect(body.gastos.costo_venta).toBe(3000 + 60000 - 1000);
+    expect(body.gastos.costo_venta).toBe(netoDesdeBruto(3000 + 60000) - netoDesdeBruto(1000));
   });
 
   it("I-860: REGRESIÓN — el cierre de mes estima el costo faltante con la proporción del saco", async () => {
@@ -274,7 +275,7 @@ describe("costo a granel", () => {
 
     const body = await (await previewCierre(get("cierre-mes/preview?mes=11&año=2026"))).json();
 
-    expect(body.cogs_estimado).toBe(62000);
+    expect(body.cogs_estimado).toBe(netoDesdeBruto(62000));
   });
 
   it("I-861: REGRESIÓN — el backfill crea el costo de la venta y el de la devolución con la proporción del saco", async () => {
@@ -284,7 +285,7 @@ describe("costo a granel", () => {
 
     const costo = (prefijo: string) => (crearAsiento as jest.Mock).mock.calls
       .map(([a]) => a).find((a) => a.descripcion.startsWith(prefijo)).lineas[0].debito;
-    expect(costo("COGS venta")).toBe(63000);
-    expect(costo("Reverso COGS")).toBe(1000);
+    expect(costo("COGS venta")).toBe(netoDesdeBruto(63000));
+    expect(costo("Reverso COGS")).toBe(netoDesdeBruto(1000));
   });
 });

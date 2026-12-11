@@ -1,5 +1,6 @@
 import { getStoreId } from "@/lib/auth";
 import { NextRequest, NextResponse, after } from "next/server";
+import { brutoDesdeNeto } from "@/lib/tax";
 import { createServiceClient } from "@/lib/supabase";
 import { OrdenCompraReceiveSchema, OrdenCompraEditItemsSchema, OrdenCompraEstadoSchema } from "@/lib/validation";
 import { logAudit, getRequestMetadata, withErrorLogging } from "@/lib/audit";
@@ -196,7 +197,8 @@ export const PATCH = withErrorLogging(async (req: NextRequest,
             nombre: item.nombre_nuevo,
             sku: skuAuto,
             precio: null,
-            costo: item.precio_unitario,
+            // El precio de la OC es neto (factura); productos.costo va con IVA.
+            costo: brutoDesdeNeto(item.precio_unitario),
             stock: 0,
             stock_minimo: 0,
             activo: true,

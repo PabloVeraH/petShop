@@ -31,6 +31,7 @@ import { GET as balanceExcel } from "@/app/api/contabilidad/balance-prueba/excel
 import { GET as estadoResultado } from "@/app/api/contabilidad/estado-resultado/route";
 import { GET as resultadoPdf } from "@/app/api/contabilidad/estado-resultado/pdf/route";
 import { GET as resultadoExcel } from "@/app/api/contabilidad/estado-resultado/excel/route";
+import { netoDesdeBruto } from "@/lib/tax";
 
 const TIENDA = "tienda-1";
 type Fila = Record<string, unknown>;
@@ -185,13 +186,13 @@ describe("informes contables filtrados por vendedor", () => {
     // Venta anulada: ingreso y reverso se netean; su costo no cuenta.
     expect(ana.ingresos.venta_productos).toBe(10000);
     expect(ana.ingresos.devoluciones).toBe(-5000);
-    expect(ana.gastos.costo_venta).toBe(4000 - 2000);
-    expect(ana.utilidad_neta).toBe(10000 - 5000 - 2000);
+    expect(ana.gastos.costo_venta).toBe(netoDesdeBruto(4000) - netoDesdeBruto(2000));
+    expect(ana.utilidad_neta).toBe(10000 - 5000 - (netoDesdeBruto(4000) - netoDesdeBruto(2000)));
 
     const beto = (await json(await estadoResultado(get("estado-resultado?mes=11&año=2026&vendedor=user_beto")))).body;
     expect(beto.ingresos.venta_productos).toBe(20000);
     expect(beto.ingresos.devoluciones).toBe(0);
-    expect(beto.gastos.costo_venta).toBe(8000);
+    expect(beto.gastos.costo_venta).toBe(netoDesdeBruto(8000));
   });
 
   it("CVD-I-04: 'Sin vendedor' trae solo las ventas sin vendedor asignado", async () => {
@@ -200,7 +201,7 @@ describe("informes contables filtrados por vendedor", () => {
 
     const er = (await json(await estadoResultado(get("estado-resultado?mes=11&año=2026&vendedor=sin-vendedor")))).body;
     expect(er.ingresos.venta_productos).toBe(10000);
-    expect(er.gastos.costo_venta).toBe(4000);
+    expect(er.gastos.costo_venta).toBe(netoDesdeBruto(4000));
   });
 
   it("CVD-I-05: Ana + Beto + Sin vendedor suman lo mismo que Todos en ingresos, devoluciones y costo", async () => {

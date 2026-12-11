@@ -948,6 +948,13 @@ Todos los precios incluyen IVA. La única fórmula válida es la de extracción:
 (reparadas en `migrations/050`). No dupliques la fórmula en call sites ni
 hardcodees `1.19`/`0.19` — importa los helpers.
 
+`productos.costo` también es bruto (decisión de la tienda, 2026-12-10; el
+formulario lo rotula "Costo c/IVA"). Todo costo contable (COGS en ventas,
+canales, NC, anulación, backfill, cierre y Estado de Resultado) es
+`netoDesdeBruto(Σ costo bruto)`, porque las ventas se contabilizan netas. Lo
+único que llega neto es el `precio_unitario` de una OC (factura de proveedor):
+al crear un producto desde la OC se guarda `brutoDesdeNeto(precio_unitario)`.
+
 ### 23.4 Totales del carrito POS derivados del mismo render
 
 Los totales visibles (botón Cobrar, footer del carrito, modal de pago) se

@@ -253,6 +253,44 @@ describe("Órdenes de Compra API", () => {
       );
     });
 
+    // I-862: los costos del catálogo van con IVA; el precio de la OC es el neto
+    // de la factura. Un producto creado al recibir la OC guarda el bruto.
+    it("I-862: producto nuevo creado al recibir la OC guarda el costo con IVA", async () => {
+      const ordenChain = thenableChain(() => ({ data: mockOrden, error: null }));
+      ordenChain.update = jest.fn(() => ordenChain);
+      const insertProducto = jest.fn();
+      const fromMock = jest.fn((table: string) => {
+        if (table === "ordenes_compra") return ordenChain;
+        if (table === "productos") {
+          const c = thenableChain((usoIn) => usoIn ? { data: [], error: null } : { data: { id: "5f0c1a52-1d7e-4c55-9a43-0e7f2b1c9d11" }, error: null });
+          c.insert = insertProducto.mockReturnValue(c);
+          return c;
+        }
+        if (table === "lotes_producto") return lotesChainFactory([]).factory();
+        const otra = thenableChain(() => ({ data: null, error: null }));
+        otra.update = jest.fn(() => otra);
+        return otra;
+      });
+      (supabaseModule.createServiceClient as jest.Mock).mockReturnValue({
+        from: fromMock,
+        rpc: jest.fn().mockResolvedValue({ data: null, error: null }),
+      });
+
+      const req = new NextRequest("http://localhost/api/ordenes-compra/a57ace69-a5f4-4089-83e9-04d92c27dd43", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "recibir",
+          items: [{ id: "df50e110-0482-4450-8745-42c54006d902", cantidad_recibida: 2, precio_unitario: 27303, nombre_nuevo: "Saco nuevo 20kg" }],
+        }),
+      });
+      const res = await PATCH(req, { params: Promise.resolve({ id: "a57ace69-a5f4-4089-83e9-04d92c27dd43" }) });
+
+      expect(res.status).toBe(200);
+      // 27.303 neto + 5.188 IVA = 32.491 con IVA (no el neto de la factura).
+      expect(insertProducto).toHaveBeenCalledWith(expect.objectContaining({ nombre: "Saco nuevo 20kg", costo: 32491, store_id: mockStoreId }));
+    });
+
     // I-455 — REGRESIÓN (investigado a raíz del ticket Trello
     // 6a61a6136d3d8009490d7113): el incremento de stock sin fecha de
     // vencimiento debe ser atómico (RPC increment_stock), no un SELECT stock

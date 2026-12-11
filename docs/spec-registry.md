@@ -756,7 +756,7 @@ REGRESIÓN del ticket 6a77ef3a0ed45ac54505c62a: `new Date("YYYY-MM-DD")` parsea 
 | S-43 | REGRESIÓN (ticket Trello 6a619fafd0aa9aa5ad06b1dd): metodoPago, numeroTransaccion y pagoNc NO se persisten en localStorage (partialize los excluye a propósito) | stores/pos | unit |
 | S-44 | REGRESIÓN (ticket Trello 6a619fafd0aa9aa5ad06b1dd): tras guardar con NC activo y rehidratar vía persist.rehydrate() real, metodoPago vuelve a 'efectivo' y pagoNc queda undefined | stores/pos | unit |
 
-## IVA — extracción canónica (IVA-01 a IVA-10)
+## IVA — extracción canónica (IVA-01 a IVA-12)
 
 Archivo: `tests/unit/lib/iva-calculo.test.ts`. Testean los helpers reales
 `extraerIva()`/`netoDesdeBruto()` de `src/lib/tax.ts` (fuente única de la regla
@@ -775,6 +775,8 @@ afirmaba la fórmula aditiva obsoleta contra una réplica local.
 | IVA-08 | PROPIEDAD (fast-check): IVA extraído = 19% del neto ±1 peso ∀ t entero ≥ 0 | lib/tax | property |
 | IVA-09 | IVA se extrae del total post-descuento ($10.000 −10% → IVA $1.437) | lib/tax | unit |
 | IVA-10 | REGRESIÓN: $45.208 → IVA $7.218 siempre, nunca $8.590 (consistencia mayo vs junio) | lib/tax | unit |
+| IVA-11 | brutoDesdeNeto: $27.303 neto → $32.491 bruto; redondea decimales antes | lib/tax | unit |
+| IVA-12 | PROPIEDAD (fast-check): netoDesdeBruto(brutoDesdeNeto(n)) === n ∀ n entero ≥ 0 | lib/tax | property |
 
 ## IVA — cobertura en otras capas (S-20 a S-27, I-405, I-REC-10 a I-REC-12)
 
@@ -1801,6 +1803,7 @@ imágenes no tenían ningún test.
 | FP-14 | Editar producto con foto existente: la miniatura se prellena y imagen_url viaja intacta en el PATCH | InventoryPage | component |
 | FP-15 | Editar producto: el popup muestra su código de barra y lo conserva en el PATCH | InventoryPage | component |
 | FP-16 | Borrar el código de barra al editar manda `""` en el PATCH (el servidor lo deja en null); antes mandaba undefined y no se podía borrar | InventoryPage | component |
+| FP-17 | El campo costo del formulario de producto se rotula "Costo c/IVA" al crear y al editar (los costos se anotan con IVA, como el precio) | InventoryPage | component |
 
 ---
 
@@ -2827,3 +2830,4 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | CVD-I-01…06 | Informes contables filtrados por vendedor (`?vendedor=<clerk_id>`/`sin-vendedor`): Libro Diario solo con ventas, anulaciones y devoluciones del vendedor (periodo_cerrado igual); sin filtro no cambia; Estado de Resultado recalcula ingresos, devoluciones y costo; vendedores + sin vendedor = Todos; Balance sin compras ni aportes y cuadrado | GET /api/contabilidad/libro-diario, balance-prueba, estado-resultado | integration |
 | CVD-I-07…10 | PDF y Excel filtrados con el nombre del vendedor (escapado en HTML, nunca en el nombre del archivo); vendedor de otra tienda → 404 en los 9 informes sin leer ventas; forma inválida → 400 sin consultar, 401, 403 worker; error al leer las ventas del vendedor → 500 | /api/contabilidad (9 informes) | integration |
 | CVD-C-01…05 | ContabilidadPage, filtro "Vendedor": Todos/Sin vendedor/lista; pide las 3 pestañas y exporta con el vendedor; volver a Todos lo quita; período cerrado desde la API; lista de vendedores caída no rompe y un informe filtrado que falla muestra el aviso | ContabilidadPage | component |
+| I-862 | Producto nuevo creado al recibir una OC guarda costo = brutoDesdeNeto(precio_unitario) (el precio de la OC es neto; el catálogo, con IVA) | PATCH /api/ordenes-compra/[id] | integration |

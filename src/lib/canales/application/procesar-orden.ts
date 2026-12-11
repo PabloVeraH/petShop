@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { extraerIva } from "@/lib/tax";
+import { extraerIva, netoDesdeBruto } from "@/lib/tax";
 import { crearAsiento, lineasVentaCanal, lineasVentaCOGS } from "@/lib/contabilidad/generador-asientos";
 import { syncProductsToHub } from "@/lib/hub-sync";
 import { logAudit } from "@/lib/audit";
@@ -282,7 +282,7 @@ export async function procesarOrden(
         referenciaId: venta.id,
         referenciaNomero: venta.numero_comprobante,
         descripcion: `COGS venta ${canalId.toUpperCase()} — costo mercancía`,
-        lineas: lineasVentaCOGS(Math.round(costoTotal)),
+        lineas: lineasVentaCOGS(netoDesdeBruto(costoTotal)), // costo con IVA → neto
       });
       if (!asiento2) console.error(`[contabilidad] Asiento COGS NO CREADO para venta ${venta.id} (canal ${canalId})`);
     }
