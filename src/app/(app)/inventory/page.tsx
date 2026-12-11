@@ -26,6 +26,7 @@ import { ProductoCreateSchema } from "@/lib/validation";
 import { fetchJson } from "@/lib/api-client";
 import type { SacoAbiertoResumen } from "@/types";
 import { useValorConEspera } from "@/hooks/useValorConEspera";
+import { margenProducto, margenMinimo, precioParaMargen } from "@/lib/margen";
 
 type Producto = {
   id: string;
@@ -162,6 +163,9 @@ export default function InventoryPage() {
   // heredados de S9 (granel), para encontrarlos y corregirlos por conteo.
   const [conteoDe, setConteoDe] = useState<Producto | null>(null);
   const [soloDecimales, setSoloDecimales] = useState(false);
+  // Productos con margen bajo el % escrito (precio y costo con IVA), de menor a mayor.
+  const [soloMargenBajo, setSoloMargenBajo] = useState(false);
+  const [margenUmbral, setMargenUmbral] = useState("5");
   const queryClient = useQueryClient();
 
   // Busca cuando el texto deja de cambiar: antes, cada letra era una request
@@ -320,7 +324,19 @@ export default function InventoryPage() {
     setShowForm(true);
   }
 
-  const productos = (data ?? []).filter((p) => !soloDecimales || !Number.isInteger(Number(p.stock)));
+  const umbral = margenUmbral.trim() === "" ? NaN : Number(margenUmbral);
+  const umbralValido = umbral >= 0 && umbral < 100;
+  let productos = (data ?? []).filter((p) => !soloDecimales || !Number.isInteger(Number(p.stock)));
+  if (soloMargenBajo) {
+    productos = umbralValido
+      ? productos
+          .map((p) => ({ p, m: margenProducto(p) }))
+          .filter(({ m }) => m && margenMinimo(m) < umbral)
+          .sort((a, b) => margenMinimo(a.m!) - margenMinimo(b.m!))
+          .map(({ p }) => p)
+      : [];
+  }
+  const sinCosto = soloMargenBajo ? (data ?? []).filter((p) => !(Number(p.costo) > 0)).length : 0;
   const totalAlertas = data?.filter((p) => p.stock <= p.stock_minimo).length ?? 0;
 
   function validate(): boolean {
@@ -438,7 +454,38 @@ export default function InventoryPage() {
             Con decimales
           </Button>
         )}
+        {isAdmin && (
+          <Button
+            variant={soloMargenBajo ? "default" : "outline"}
+            size="sm"
+            onClick={() => setSoloMargenBajo((v) => !v)}
+          >
+            Margen bajo
+          </Button>
+        )}
+        {isAdmin && soloMargenBajo && (
+          <label className="flex items-center gap-1 text-sm text-gray-600">
+            menor a
+            <input
+              type="number"
+              min={0}
+              max={99.9}
+              step="0.1"
+              value={margenUmbral}
+              onChange={(e) => setMargenUmbral(e.target.value)}
+              aria-label="Margen mínimo (%)"
+              className="w-16 border border-gray-300 rounded-md px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-green-500"
+            />
+            %
+          </label>
+        )}
       </div>
+      {soloMargenBajo && (
+        <p className="text-xs text-gray-500 -mt-2">
+          Margen = (precio − costo) ÷ precio, ambos con IVA (con oferta activa, el precio de oferta; a granel, por kilo).
+          Precio sugerido = costo ÷ (1 − margen).{sinCosto > 0 && ` ${sinCosto} producto${sinCosto === 1 ? "" : "s"} sin costo no se revisa${sinCosto === 1 ? "" : "n"}.`}
+        </p>
+      )}
 
       <div className="flex-1 overflow-auto rounded-lg bg-white shadow-sm">
         {isLoading && <p className="text-sm text-gray-400 p-4 text-center">Cargando...</p>}
@@ -449,7 +496,7 @@ export default function InventoryPage() {
         )}
         {!isLoading && !isError && productos.length === 0 && (
           <p className="text-sm text-gray-400 p-4 text-center">
-            {soloDecimales ? "Sin productos con stock decimal" : soloAlertas ? "Sin productos en alerta" : soloVencimientos ? "Sin productos con vencimiento" : "Sin productos"}
+            {soloMargenBajo ? (umbralValido ? `Sin productos bajo ${umbral}% de margen` : "Escribe un margen entre 0 y 99,9") : soloDecimales ? "Sin productos con stock decimal" : soloAlertas ? "Sin productos en alerta" : soloVencimientos ? "Sin productos con vencimiento" : "Sin productos"}
           </p>
         )}
         {!isLoading && !isError && productos.length > 0 && (
@@ -459,6 +506,9 @@ export default function InventoryPage() {
                 <TableHead>Producto</TableHead>
                 <TableHead>SKU</TableHead>
                 <TableHead className="text-right">Precio (c/IVA)</TableHead>
+                {soloMargenBajo && <TableHead className="text-right">Costo (c/IVA)</TableHead>}
+                {soloMargenBajo && <TableHead className="text-right">Margen</TableHead>}
+                {soloMargenBajo && <TableHead className="text-right">Precio sugerido</TableHead>}
                 <TableHead className="text-right">Stock</TableHead>
                 <TableHead className="text-right">Mín.</TableHead>
                 <TableHead>Vencimiento</TableHead>
@@ -479,6 +529,26 @@ export default function InventoryPage() {
                     <TableCell className="font-medium max-w-[200px] truncate">{p.nombre}</TableCell>
                     <TableCell className="text-gray-500 text-sm max-w-[100px] truncate">{p.sku}</TableCell>
                     <TableCell className="text-right">{p.precio != null ? `$${p.precio.toLocaleString("es-CL")}` : <span className="text-gray-400 text-xs">Sin precio</span>}{p.en_oferta && p.precio_oferta && <span className="text-xs text-red-500 ml-1">${p.precio_oferta}</span>}</TableCell>
+                    {soloMargenBajo && (() => {
+                      const m = margenProducto(p)!;
+                      const costoKg = p.peso_gramos ? (Number(p.costo) * 1000) / p.peso_gramos : 0;
+                      const sugerido = precioParaMargen(Number(p.costo), umbral);
+                      const sugeridoKg = precioParaMargen(costoKg, umbral);
+                      const color = (v: number) => (v < 0 ? "text-red-600" : v === 0 ? "text-amber-600" : "text-gray-800");
+                      return (
+                        <>
+                          <TableCell className="text-right">${Number(p.costo).toLocaleString("es-CL")}</TableCell>
+                          <TableCell className="text-right whitespace-nowrap">
+                            {m.unidad != null && <span className={`font-medium ${color(m.unidad)}`}>{m.unidad.toLocaleString("es-CL")}%</span>}
+                            {m.granel != null && <span className={`block text-[11px] ${color(m.granel)}`}>granel {m.granel.toLocaleString("es-CL")}%</span>}
+                          </TableCell>
+                          <TableCell className="text-right whitespace-nowrap">
+                            {m.unidad != null && sugerido != null && <span>${sugerido.toLocaleString("es-CL")}</span>}
+                            {m.granel != null && sugeridoKg != null && <span className="block text-[11px] text-blue-600">${sugeridoKg.toLocaleString("es-CL")}/kg</span>}
+                          </TableCell>
+                        </>
+                      );
+                    })()}
                     <TableCell className="text-right font-medium">
                       {p.stock}
                       {(p.precio_venta_kg ?? 0) > 0 && (p.peso_gramos ?? 0) > 0 && (() => {

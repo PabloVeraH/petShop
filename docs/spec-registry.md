@@ -778,6 +778,17 @@ afirmaba la fórmula aditiva obsoleta contra una réplica local.
 | IVA-11 | brutoDesdeNeto: $27.303 neto → $32.491 bruto; redondea decimales antes | lib/tax | unit |
 | IVA-12 | PROPIEDAD (fast-check): netoDesdeBruto(brutoDesdeNeto(n)) === n ∀ n entero ≥ 0 | lib/tax | property |
 
+## Margen de ganancia (MRG-01 a MRG-05)
+
+| ID | Descripción | Módulo | Tipo |
+|----|-------------|--------|------|
+| MRG-01 | margen = (precio − costo) ÷ precio (sobre el precio, no el costo); negativo si pierde, 0 si costo = precio | lib/margen | unit |
+| MRG-02 | con oferta activa y precio_oferta > 0 usa el precio de oferta; sin precio de oferta, el normal | lib/margen | unit |
+| MRG-03 | granel: precio por kilo vs costo del saco ÷ kilos; margenMinimo toma el menor de unidad y granel | lib/margen | unit |
+| MRG-04 | sin costo (null/0) o sin ningún precio → sin margen (null) | lib/margen | unit |
+| MRG-05 | precioParaMargen = ⌈costo ÷ (1 − m)⌉ ($10.000 al 30% → $14.286); m fuera de [0, 100) → null; siempre alcanza el margen | lib/margen | unit |
+
+
 ## IVA — cobertura en otras capas (S-20 a S-27, I-405, I-REC-10 a I-REC-12)
 
 Mismo bug de IVA-01/02 (fórmula aditiva vs. extracción), cubierto además en las
@@ -2479,6 +2490,9 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | GR-U-22 | REGRESIÓN BUG 8: fila de gramos con flex-wrap (Cancelar no se sale), motivo de merma en fila propia (w-full), residuo visible en la tarjeta | SearchProductos | component |
 | I-733 | REGRESIÓN BUG 8: movimiento de venta sin user_id muestra al vendedor de la venta (buscada con store_id de la sesión); venta de canal sin vendedor y ajustes sin usuario siguen "Sistema" | GET /api/stock-movements | integration |
 | IV-21 | REGRESIÓN BUG 8: en el historial el color del tipo sigue el signo de la cantidad (ajuste_conteo positivo verde, salida roja, 0 gris) | InventoryPage | component |
+| IV-22 | Filtro "Margen bajo" (5% por defecto) lista solo los bajo el %, de menor a mayor, con margen, granel por kilo, precio sugerido y aviso de productos sin costo | InventoryPage | component |
+| IV-23 | Cambiar el % recalcula la lista; un % fuera de 0–99,9 lo avisa; apagar el filtro vuelve a la lista completa | InventoryPage | component |
+| IV-24 | Gate de UX: storeWorker no ve el filtro "Margen bajo" (/api/inventario ya es solo admin) | InventoryPage | component |
 | U-214 | REGRESIÓN: `aplicarRateLimit` — con sesión, límite por usuario (600 / 5 min; dos usuarios de la misma IP no comparten cupo); sin sesión, por IP (100 / 15 min); webhook de canales con su propio límite | rateLimit / middleware | unit |
 | SEC-11 | REGRESIÓN (QA 2026-09-27): PATCH /api/ventas/[id] (anular) solo storeAdmin/systemAdmin de la tienda — storeWorker, sin metadata, admin de otra tienda o deshabilitado → 403 sin llamar a anular_venta_tx; admin y systemAdmin → 200 | PATCH /api/ventas/[id] | integration |
 | SEC-12 | REGRESIÓN (QA 2026-09-27): POST /api/notas-credito solo storeAdmin/systemAdmin — storeWorker, admin de otra tienda o deshabilitado → 403 sin RPC; sin sesión → 401; admin → 200 | POST /api/notas-credito | integration |
