@@ -20,12 +20,14 @@ export const GET = withErrorLogging(async (req: NextRequest) => {
   const soloAlertas = req.nextUrl.searchParams.get("alertas") === "1";
   const soloVencimientos = req.nextUrl.searchParams.get("vencimiento") === "1";
   const conLotes = req.nextUrl.searchParams.get("con_lotes") === "1";
+  // Los desactivados ("Eliminar" con historial), para reactivarlos.
+  const inactivos = req.nextUrl.searchParams.get("inactivos") === "1";
 
   let query = supabase
     .from("productos")
     .select("id, nombre, sku, precio, costo, stock, stock_minimo, marca, peso_gramos, precio_venta_kg, fecha_vencimiento, dias_alerta_expira, precio_oferta, en_oferta, categoria_id, codigo_barra, imagen_url, imagen_url_2")
     .eq("store_id", store_id)
-    .eq("activo", true)
+    .eq("activo", !inactivos)
     .order("nombre");
 
   if (search) {

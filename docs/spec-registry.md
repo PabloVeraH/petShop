@@ -485,10 +485,10 @@ I-406/I-407/I-408.
 | IV-03 | REGRESIÓN: cambiar Cantidad mientras el modal de ajuste está abierto no vuelve a robar el foco del input Motivo (ModalOverlay commit 1270b13) | InventoryPage | component |
 | IV-04 | REGRESIÓN: Ajuste de stock invalida ["inventario"] y ["productos"] (inventario y POS reflejan stock actualizado sin recargar) (actualizado 2026-11-25: ["inventario"] y ["productos"] sin refetchType "all", ver C-119) | InventoryPage | component |
 | IV-05 | REGRESIÓN: Editar producto invalida ["inventario"] y ["productos"] (actualizado 2026-11-25: ["inventario"] y ["productos"] sin refetchType "all", ver C-119) | InventoryPage | component |
-| IV-06 | REGRESIÓN: Desactivar producto invalida ["inventario"] y ["productos"] (actualizado 2026-11-25: ["inventario"] y ["productos"] sin refetchType "all", ver C-119) | InventoryPage | component |
+| IV-06 | REGRESIÓN: Eliminar (antes Desactivar) producto invalida ["inventario"] y ["productos"] (actualizado 2026-11-25: ["inventario"] y ["productos"] sin refetchType "all", ver C-119) | InventoryPage | component |
 | IV-07 | REGRESIÓN: La tabla de inventario muestra el stock actualizado tras entrada de stock sin recarga manual (F5) — test end-to-end de refetch | InventoryPage | component |
 | IV-08 | REGRESIÓN: La tabla de inventario muestra el stock actualizado tras editar producto sin recarga manual | InventoryPage | component |
-| IV-09 | REGRESIÓN: La tabla de inventario muestra el stock actualizado tras desactivar producto sin recarga manual | InventoryPage | component |
+| IV-09 | REGRESIÓN: La tabla de inventario ya no muestra el producto tras eliminarlo, sin recarga manual | InventoryPage | component |
 | IV-10 | REGRESIÓN (ticket Trello 6a5f9a8c29a2a067617111f7): salida con cantidad mayor al stock muestra error inline 'Stock insuficiente: disponible N', input con max=stock y botón Descontar deshabilitado — no se envía PATCH | InventoryPage | component |
 | IV-11 | Frontera: salida con cantidad igual al stock habilita Descontar y envía el PATCH con esa cantidad (no sobre-bloquear) | InventoryPage | component |
 | IV-12 | Rechazo 422 del backend (stock stale) se muestra como error en el modal de ajuste — la operación no falla en silencio | InventoryPage | component |
@@ -1796,7 +1796,7 @@ imágenes no tenían ningún test.
 | I-513 | PATCH que reemplaza imagen_url dispara eliminarImagenProducto con la URL anterior | PATCH /api/productos/[id] | integration |
 | I-514 | PATCH que limpia imagen_url a null dispara eliminarImagenProducto con la URL anterior | PATCH /api/productos/[id] | integration |
 | I-515 | PATCH que no envía imagen_url NO dispara ningún borrado en R2 | PATCH /api/productos/[id] | integration |
-| I-516 | Soft delete (DELETE) NO dispara ningún borrado en R2 (invariante: las fotos se preservan para una posible reactivación) | DELETE /api/productos/[id] | integration |
+| I-516 | DELETE que solo desactiva (producto con historial) NO borra sus fotos en R2 (se preservan para reactivarlo) | DELETE /api/productos/[id] | integration |
 | I-517 | POST /api/productos con id → el insert en productos usa ese id (no el default de la base) | POST /api/productos | integration |
 | I-518 | POST /api/productos sin id → el insert no incluye la clave id (la base genera el default, comportamiento previo) | POST /api/productos | integration |
 
@@ -2493,6 +2493,11 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | IV-22 | Filtro "Margen bajo" (5% por defecto) lista solo los bajo el %, de menor a mayor, con margen, granel por kilo, precio sugerido y aviso de productos sin costo | InventoryPage | component |
 | IV-23 | Cambiar el % recalcula la lista; un % fuera de 0–99,9 lo avisa; apagar el filtro vuelve a la lista completa | InventoryPage | component |
 | IV-24 | Gate de UX: storeWorker no ve el filtro "Margen bajo" (/api/inventario ya es solo admin) | InventoryPage | component |
+| IV-25 | "Eliminar" pide confirmación ("¿Está seguro? Esto borrará…"), llama DELETE /api/productos/[id] y avisa "Producto eliminado" | InventoryPage | component |
+| IV-26 | Si el servidor solo desactiva, el aviso dice "tiene <motivos>, por lo que no se eliminará y solo se desactivará" | InventoryPage | component |
+| IV-27 | Cancelar no llama a la API; un error de DELETE se muestra en la confirmación | InventoryPage | component |
+| IV-28 | "Desactivados" pide ?inactivos=1 y "Reactivar" manda PATCH { activo: true } | InventoryPage | component |
+| IV-29 | Gate de UX: storeWorker no ve "Eliminar" ni "Desactivados" (el servidor lo exige: I-864, I-873) | InventoryPage | component |
 | U-214 | REGRESIÓN: `aplicarRateLimit` — con sesión, límite por usuario (600 / 5 min; dos usuarios de la misma IP no comparten cupo); sin sesión, por IP (100 / 15 min); webhook de canales con su propio límite | rateLimit / middleware | unit |
 | SEC-11 | REGRESIÓN (QA 2026-09-27): PATCH /api/ventas/[id] (anular) solo storeAdmin/systemAdmin de la tienda — storeWorker, sin metadata, admin de otra tienda o deshabilitado → 403 sin llamar a anular_venta_tx; admin y systemAdmin → 200 | PATCH /api/ventas/[id] | integration |
 | SEC-12 | REGRESIÓN (QA 2026-09-27): POST /api/notas-credito solo storeAdmin/systemAdmin — storeWorker, admin de otra tienda o deshabilitado → 403 sin RPC; sin sesión → 401; admin → 200 | POST /api/notas-credito | integration |
@@ -2842,3 +2847,15 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | CP-40 | REGRESIÓN: un informe contable que falla muestra un aviso en su pestaña, no montos en $0 | ContabilidadPage | component |
 | I-859…861 | REGRESIÓN costo a granel = proporción del saco (no kg × costo del saco), en ventas y devoluciones: Estado de Resultado, Cierre de Mes y Backfill | /api/contabilidad | integration |
 | I-862 | Producto nuevo creado al recibir una OC guarda costo = brutoDesdeNeto(precio_unitario) (el precio de la OC es neto; el catálogo, con IVA) | PATCH /api/ordenes-compra/[id] | integration |
+| I-863 | DELETE /api/productos/[id] sin sesión → 401 sin tocar la BD | DELETE /api/productos/[id] | integration |
+| I-864 | DELETE /api/productos/[id] con storeWorker → 403 sin borrar ni desactivar (antes solo exigía sesión) | DELETE /api/productos/[id] | integration |
+| I-865 | DELETE de producto de otra tienda o inexistente → 404 sin borrar ni desactivar | DELETE /api/productos/[id] | integration |
+| I-866 | DELETE sin historial ni stock → borrado real filtrado por id, store_id y stock=0; borra sus 2 fotos en R2; hub activo=false | DELETE /api/productos/[id] | integration |
+| I-867 | DELETE: si la BD rechaza el borrado por FK (23503, carrera) se desactiva con motivo "registros asociados" | DELETE /api/productos/[id] | integration |
+| I-868 | DELETE: si el borrado no afecta filas (stock cambió) se desactiva | DELETE /api/productos/[id] | integration |
+| I-869 | DELETE: error al revisar el historial → 500 sin borrar ni desactivar | DELETE /api/productos/[id] | integration |
+| I-870 | DELETE: si R2 falla al borrar una foto, el producto igual queda eliminado | DELETE /api/productos/[id] | integration |
+| I-871 | DELETE revisa mascotas.alimento_habitual_id y lo informa como motivo | DELETE /api/productos/[id] | integration |
+| I-872 | PATCH { activo: true } reactiva (store_id, hub activo=true); { activo: false } → 400 | PATCH /api/productos/[id] | integration |
+| I-873 | PATCH { activo: true } con storeWorker → 403 | PATCH /api/productos/[id] | integration |
+| I-874 | GET /api/inventario?inactivos=1 filtra activo=false por tienda; sin el parámetro, activo=true | GET /api/inventario | integration |

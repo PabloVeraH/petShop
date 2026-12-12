@@ -453,3 +453,30 @@ describe("SEC-13: GET /api/inventario exige storeAdmin/systemAdmin", () => {
   });
 });
 
+
+// I-874 — "Desactivados": ?inactivos=1 lista los productos con activo=false de
+// la tienda (para reactivarlos); sin el parámetro, solo los activos.
+describe("I-874: GET /api/inventario?inactivos=1", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (authModule.getStoreId as jest.Mock).mockResolvedValue({ storeId: "store-1", userId: "u1" });
+  });
+
+  it("I-874: con inactivos=1 filtra activo=false y por tienda; sin él, activo=true", async () => {
+    const hacerChain = () => ({
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      order: jest.fn().mockResolvedValue({ data: [], error: null }),
+    });
+    const conInactivos = hacerChain();
+    (supabaseModule.createServiceClient as jest.Mock).mockReturnValue({ from: jest.fn().mockReturnValue(conInactivos) });
+    expect((await GET(new NextRequest("http://localhost/api/inventario?search=&inactivos=1"))).status).toBe(200);
+    expect(conInactivos.eq).toHaveBeenCalledWith("activo", false);
+    expect(conInactivos.eq).toHaveBeenCalledWith("store_id", "store-1");
+
+    const sinParam = hacerChain();
+    (supabaseModule.createServiceClient as jest.Mock).mockReturnValue({ from: jest.fn().mockReturnValue(sinParam) });
+    await GET(new NextRequest("http://localhost/api/inventario?search="));
+    expect(sinParam.eq).toHaveBeenCalledWith("activo", true);
+  });
+});

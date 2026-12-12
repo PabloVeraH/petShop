@@ -366,63 +366,215 @@ describe("PATCH /api/productos/[id]", () => {
   });
 });
 
+// ── DELETE /api/productos/[id] — "Eliminar": borra si no hay historial ni
+// stock; si no, desactiva y dice por qué. Solo storeAdmin/systemAdmin.
+type Resp = { data?: unknown; error?: { code?: string; message?: string } | null; count?: number };
+
+/** Supabase falso por tabla: registra cada operación y responde según la tabla. */
+function fakeSupabase(opts: {
+  producto?: Record<string, unknown> | null;
+  conteos?: Record<string, number>;
+  errorConteo?: string;
+  borrar?: Resp;
+}) {
+  const ops: { tabla: string; op: string; eqs: [string, unknown][]; payload?: unknown }[] = [];
+  mockFrom.mockImplementation((tabla: string) => {
+    const reg = { tabla, op: "select", eqs: [] as [string, unknown][], payload: undefined as unknown };
+    ops.push(reg);
+    let head = false;
+    const resolver = (): Resp => {
+      if (tabla === "productos" && reg.op === "delete") return opts.borrar ?? { data: [{ id: PRODUCTO_ID }], error: null };
+      if (tabla === "productos" && reg.op === "update") return { data: null, error: null };
+      if (tabla === "productos") return { data: opts.producto ?? null, error: null };
+      if (head) {
+        if (opts.errorConteo === tabla) return { count: undefined, error: { message: "boom" } };
+        return { count: opts.conteos?.[tabla] ?? 0, error: null };
+      }
+      return { data: null, error: null };
+    };
+    const q: Record<string, unknown> = {
+      select: (_c: string, o?: { head?: boolean }) => { if (o?.head) head = true; return q; },
+      delete: () => { reg.op = "delete"; return q; },
+      update: (v: unknown) => { reg.op = "update"; reg.payload = v; return q; },
+      insert: (v: unknown) => { reg.op = "insert"; reg.payload = v; return q; },
+      eq: (k: string, v: unknown) => { reg.eqs.push([k, v]); return q; },
+      maybeSingle: () => Promise.resolve(resolver()),
+      single: () => Promise.resolve(resolver()),
+      then: (ok: (r: Resp) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(resolver()).then(ok, ko),
+    };
+    return q;
+  });
+  const deProductos = (op: string) => ops.filter((o) => o.tabla === "productos" && o.op === op);
+  return { ops, deProductos };
+}
+
+const PRODUCTO_DB = {
+  id: PRODUCTO_ID, nombre: "Snack Test", sku: "SKU-1", marca: null, precio: 1000, costo: 500, stock: 0,
+  codigo_barra: null, tipo_animal: null, peso_gramos: null, en_oferta: false, precio_oferta: null,
+  imagen_url: "https://pub-test.r2.dev/productos/" + STORE_ID + "/a.webp",
+  imagen_url_2: "https://pub-test.r2.dev/productos/" + STORE_ID + "/b.webp",
+  categorias: null,
+};
+
+async function llamarDelete() {
+  const { DELETE } = await import("@/app/api/productos/[id]/route");
+  return DELETE(
+    new NextRequest(`http://localhost/api/productos/${PRODUCTO_ID}`, { method: "DELETE" }),
+    { params: patchParams }
+  );
+}
+
 describe("DELETE /api/productos/[id]", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetStoreId.mockResolvedValue({ userId: "u1", storeId: STORE_ID });
-    mockFrom.mockReturnValue(chain());
+    mockAuth.mockResolvedValue({ sessionClaims: { sub: "u1", publicMetadata: { storeId: STORE_ID, storeAdmin: true } } });
+    mockEliminarImagenProducto.mockResolvedValue(undefined);
   });
 
-  // I-26
-  it("I-26: soft delete → activo=false, retorna 204", async () => {
-    mockSingle.mockResolvedValue({
-      data: { id: PRODUCTO_ID, nombre: "Test", marca: null, precio: 1000, stock: 5 },
-      error: null,
-    });
-    const { DELETE } = await import("@/app/api/productos/[id]/route");
-    const res = await DELETE(
-      new NextRequest(`http://localhost/api/productos/${PRODUCTO_ID}`, { method: "DELETE" }),
-      { params: patchParams }
-    );
-    expect(res.status).toBe(204);
+  it("I-863: sin sesión → 401 y no toca la BD", async () => {
+    mockGetStoreId.mockResolvedValue(null);
+    fakeSupabase({ producto: PRODUCTO_DB });
+    const res = await llamarDelete();
+    expect(res.status).toBe(401);
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 
-  // I-28
-  it("I-28: delete llama syncProductsToHub con activo=false", async () => {
-    mockSingle.mockResolvedValue({
-      data: { id: PRODUCTO_ID, nombre: "Test", marca: "Royal", precio: 1000, stock: 5 },
-      error: null,
-    });
-    const { DELETE } = await import("@/app/api/productos/[id]/route");
-    await DELETE(
-      new NextRequest(`http://localhost/api/productos/${PRODUCTO_ID}`, { method: "DELETE" }),
-      { params: patchParams }
-    );
-    expect(mockSyncProductsToHub).toHaveBeenCalledWith([
-      expect.objectContaining({ activo: false }),
-    ]);
+  // Antes solo exigía sesión: un storeWorker podía desactivar por la API.
+  it("I-864: storeWorker → 403, sin borrar ni desactivar", async () => {
+    mockAuth.mockResolvedValueOnce({ sessionClaims: { sub: "u1", publicMetadata: { storeId: STORE_ID } } });
+    const { deProductos } = fakeSupabase({ producto: PRODUCTO_DB });
+    const res = await llamarDelete();
+    expect(res.status).toBe(403);
+    expect(deProductos("delete")).toHaveLength(0);
+    expect(deProductos("update")).toHaveLength(0);
   });
 
-  // I-516 — invariante de diseño explícita: el soft delete preserva las fotos
-  // (el producto puede reactivarse; no debe perder sus imágenes en R2).
-  it("I-516: soft delete NO dispara ningún borrado en R2", async () => {
-    mockSingle.mockResolvedValue({
-      data: {
-        id: PRODUCTO_ID,
-        nombre: "Test",
-        marca: null,
-        precio: 1000,
-        stock: 5,
-        imagen_url: "https://pub-test.r2.dev/productos/store/foto.webp",
-      },
-      error: null,
+  it("I-865: producto de otra tienda o inexistente → 404, sin borrar ni desactivar", async () => {
+    const { ops, deProductos } = fakeSupabase({ producto: null });
+    const res = await llamarDelete();
+    expect(res.status).toBe(404);
+    expect(ops[0].eqs).toEqual(expect.arrayContaining([["id", PRODUCTO_ID], ["store_id", STORE_ID]]));
+    expect(deProductos("delete")).toHaveLength(0);
+    expect(deProductos("update")).toHaveLength(0);
+    expect(mockSyncProductsToHub).not.toHaveBeenCalled();
+  });
+
+  it("I-866: sin historial ni stock → se borra de verdad (filtrado por tienda), con sus fotos en R2", async () => {
+    const { deProductos } = fakeSupabase({ producto: PRODUCTO_DB });
+    const res = await llamarDelete();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ resultado: "eliminado", motivos: [] });
+    const [borrado] = deProductos("delete");
+    expect(borrado.eqs).toEqual(expect.arrayContaining([["id", PRODUCTO_ID], ["store_id", STORE_ID], ["stock", 0]]));
+    expect(deProductos("update")).toHaveLength(0);
+    expect(mockEliminarImagenProducto).toHaveBeenCalledWith(PRODUCTO_DB.imagen_url, STORE_ID);
+    expect(mockEliminarImagenProducto).toHaveBeenCalledWith(PRODUCTO_DB.imagen_url_2, STORE_ID);
+    expect(mockSyncProductsToHub).toHaveBeenCalledWith([expect.objectContaining({ activo: false })]);
+  });
+
+  // I-26/I-28/I-516 (contrato nuevo): con historial solo desactiva, conserva las
+  // fotos (puede reactivarse) y avisa al hub.
+  it("I-26: con ventas y stock → solo desactiva y devuelve los motivos", async () => {
+    const { deProductos } = fakeSupabase({ producto: { ...PRODUCTO_DB, stock: 5 }, conteos: { venta_items: 3, proveedor_productos: 1 } });
+    const res = await llamarDelete();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      resultado: "desactivado",
+      motivos: ["5 unidades en stock", "3 ventas", "1 proveedor asociado"],
     });
-    const { DELETE } = await import("@/app/api/productos/[id]/route");
-    await DELETE(
-      new NextRequest(`http://localhost/api/productos/${PRODUCTO_ID}`, { method: "DELETE" }),
-      { params: patchParams }
-    );
+    expect(deProductos("delete")).toHaveLength(0);
+    const [upd] = deProductos("update");
+    expect(upd.payload).toEqual({ activo: false });
+    expect(upd.eqs).toEqual(expect.arrayContaining([["id", PRODUCTO_ID], ["store_id", STORE_ID]]));
+  });
+
+  it("I-28: desactivar avisa al hub con activo=false", async () => {
+    fakeSupabase({ producto: PRODUCTO_DB, conteos: { stock_movements: 2 } });
+    await llamarDelete();
+    expect(mockSyncProductsToHub).toHaveBeenCalledWith([expect.objectContaining({ activo: false })]);
+  });
+
+  it("I-516: desactivado NO borra sus fotos en R2 (puede reactivarse)", async () => {
+    fakeSupabase({ producto: PRODUCTO_DB, conteos: { nota_credito_items: 1 } });
+    await llamarDelete();
     expect(mockEliminarImagenProducto).not.toHaveBeenCalled();
+  });
+
+  // Carrera: algo empezó a apuntar al producto entre la revisión y el borrado.
+  it("I-867: si la BD rechaza el borrado por FK (23503), se desactiva", async () => {
+    const { deProductos } = fakeSupabase({ producto: PRODUCTO_DB, borrar: { data: null, error: { code: "23503", message: "fk" } } });
+    const res = await llamarDelete();
+    expect(await res.json()).toEqual({ resultado: "desactivado", motivos: ["registros asociados"] });
+    expect(deProductos("update")[0].payload).toEqual({ activo: false });
+    expect(mockEliminarImagenProducto).not.toHaveBeenCalled();
+  });
+
+  it("I-868: si el borrado no afecta filas (el stock cambió), se desactiva", async () => {
+    const { deProductos } = fakeSupabase({ producto: PRODUCTO_DB, borrar: { data: [], error: null } });
+    const res = await llamarDelete();
+    expect((await res.json()).resultado).toBe("desactivado");
+    expect(deProductos("update")).toHaveLength(1);
+  });
+
+  it("I-869: si no se puede revisar el historial → 500 sin borrar ni desactivar", async () => {
+    const { deProductos } = fakeSupabase({ producto: PRODUCTO_DB, errorConteo: "venta_items" });
+    const res = await llamarDelete();
+    expect(res.status).toBe(500);
+    expect(deProductos("delete")).toHaveLength(0);
+    expect(deProductos("update")).toHaveLength(0);
+  });
+
+  it("I-870: si R2 falla al borrar una foto, el producto igual queda eliminado", async () => {
+    mockEliminarImagenProducto.mockRejectedValueOnce(new Error("r2 caído"));
+    const errSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    fakeSupabase({ producto: PRODUCTO_DB });
+    const res = await llamarDelete();
+    expect((await res.json()).resultado).toBe("eliminado");
+    expect(mockEliminarImagenProducto).toHaveBeenCalledTimes(2);
+    errSpy.mockRestore();
+  });
+
+  it("I-871: revisa mascotas por alimento_habitual_id y lo informa", async () => {
+    const { ops } = fakeSupabase({ producto: PRODUCTO_DB, conteos: { mascotas: 2 } });
+    const res = await llamarDelete();
+    expect((await res.json()).motivos).toEqual(["2 mascotas que lo tienen como alimento habitual"]);
+    expect(ops.find((o) => o.tabla === "mascotas")!.eqs).toEqual([["alimento_habitual_id", PRODUCTO_ID]]);
+  });
+});
+
+describe("PATCH /api/productos/[id] — reactivar", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetStoreId.mockResolvedValue({ userId: "u1", storeId: STORE_ID });
+    mockAuth.mockResolvedValue({ sessionClaims: { sub: "u1", publicMetadata: { storeId: STORE_ID, storeAdmin: true } } });
+  });
+
+  it("I-872: { activo: true } reactiva (filtrado por tienda); { activo: false } se rechaza (desactivar es DELETE)", async () => {
+    const c = chain();
+    mockFrom.mockReturnValue(c);
+    mockSingle
+      .mockResolvedValueOnce({ data: { id: PRODUCTO_ID, activo: false, stock: 3 }, error: null })
+      .mockResolvedValueOnce({ data: { id: PRODUCTO_ID, nombre: "X", precio: 1000, stock: 3, activo: true }, error: null });
+    const { PATCH } = await import("@/app/api/productos/[id]/route");
+    const ok = await PATCH(req(`/api/productos/${PRODUCTO_ID}`, "PATCH", { activo: true }), { params: patchParams });
+    expect(ok.status).toBe(200);
+    expect(c.update).toHaveBeenCalledWith({ activo: true });
+    expect(c.eq).toHaveBeenCalledWith("store_id", STORE_ID);
+    expect(mockSyncProductsToHub).toHaveBeenCalledWith([expect.objectContaining({ activo: true })]);
+
+    const no = await PATCH(req(`/api/productos/${PRODUCTO_ID}`, "PATCH", { activo: false }), { params: patchParams });
+    expect(no.status).toBe(400);
+  });
+
+  it("I-873: storeWorker no puede reactivar → 403", async () => {
+    mockAuth.mockResolvedValueOnce({ sessionClaims: { sub: "u1", publicMetadata: { storeId: STORE_ID } } });
+    const c = chain();
+    mockFrom.mockReturnValue(c);
+    const { PATCH } = await import("@/app/api/productos/[id]/route");
+    const res = await PATCH(req(`/api/productos/${PRODUCTO_ID}`, "PATCH", { activo: true }), { params: patchParams });
+    expect(res.status).toBe(403);
+    expect(c.update).not.toHaveBeenCalled();
   });
 });
 

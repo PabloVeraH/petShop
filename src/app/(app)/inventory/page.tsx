@@ -108,10 +108,11 @@ const EMPTY_FORM: ProductoForm = {
   imagen_url_2: null,
 };
 
-async function getInventario(search: string, soloAlertas: boolean, soloVencimientos: boolean): Promise<Producto[]> {
+async function getInventario(search: string, soloAlertas: boolean, soloVencimientos: boolean, desactivados: boolean): Promise<Producto[]> {
   const params = new URLSearchParams({ search });
   if (soloAlertas) params.set("alertas", "1");
   if (soloVencimientos) params.set("vencimiento", "1");
+  if (desactivados) params.set("inactivos", "1");
   return fetchJson<Producto[]>(`/api/inventario?${params}`);
 }
 
@@ -155,6 +156,10 @@ export default function InventoryPage() {
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [confirmDelete, setConfirmDelete] = useState<Producto | null>(null);
+  // Resultado de "Eliminar": borrado, o solo desactivado con sus motivos.
+  const [avisoEliminar, setAvisoEliminar] = useState<{ nombre: string; resultado: "eliminado" | "desactivado"; motivos: string[] } | null>(null);
+  // Lista de productos desactivados, para reactivarlos (solo admin).
+  const [verDesactivados, setVerDesactivados] = useState(false);
   const [historial, setHistorial] = useState<HistorialModal>(null);
   const [verLotesDe, setVerLotesDe] = useState<{
     id: string; nombre: string; dias_alerta_expira: number; stock: number; fecha_vencimiento: string | null;
@@ -172,8 +177,8 @@ export default function InventoryPage() {
   // y una entrada en la caché que las invalidaciones volvían a pedir.
   const busqueda = useValorConEspera(search);
   const { data, isLoading, isError, error: inventarioError } = useQuery({
-    queryKey: ["inventario", busqueda, soloAlertas, soloVencimientos],
-    queryFn: () => getInventario(busqueda, soloAlertas, soloVencimientos),
+    queryKey: ["inventario", busqueda, soloAlertas, soloVencimientos, verDesactivados],
+    queryFn: () => getInventario(busqueda, soloAlertas, soloVencimientos, verDesactivados),
   });
 
   const { data: categorias = [] } = useQuery<Categoria[]>({
@@ -277,16 +282,37 @@ export default function InventoryPage() {
     },
   });
 
-  const { mutate: desactivarProducto } = useMutation({
+  // El servidor decide: borra si no hay historial ni stock; si no, desactiva
+  // y devuelve los motivos.
+  const { mutate: eliminarProducto, isPending: eliminando, error: eliminarError, reset: resetEliminar } = useMutation({
+    mutationFn: async (p: Producto) => {
+      const res = await fetch(`/api/productos/${p.id}`, { method: "DELETE" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? "Error al eliminar");
+      return { nombre: p.nombre, resultado: d.resultado as "eliminado" | "desactivado", motivos: (d.motivos ?? []) as string[] };
+    },
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["inventario"] });
+      queryClient.invalidateQueries({ queryKey: ["productos"] });
+      setConfirmDelete(null);
+      setAvisoEliminar(r);
+    },
+  });
+
+  const { mutate: reactivarProducto, isPending: reactivando, error: reactivarError } = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/productos/${id}`, { method: "DELETE" });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error ?? "Error al desactivar"); }
-      return res.json();
+      const res = await fetch(`/api/productos/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ activo: true }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error ?? "Error al reactivar");
+      return d;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["inventario"] });
       queryClient.invalidateQueries({ queryKey: ["productos"] });
-      setConfirmDelete(null);
     },
   });
 
@@ -463,6 +489,15 @@ export default function InventoryPage() {
             Margen bajo
           </Button>
         )}
+        {isAdmin && (
+          <Button
+            variant={verDesactivados ? "default" : "outline"}
+            size="sm"
+            onClick={() => setVerDesactivados((v) => !v)}
+          >
+            Desactivados
+          </Button>
+        )}
         {isAdmin && soloMargenBajo && (
           <label className="flex items-center gap-1 text-sm text-gray-600">
             menor a
@@ -480,6 +515,12 @@ export default function InventoryPage() {
           </label>
         )}
       </div>
+      {verDesactivados && (
+        <p className="text-xs text-gray-500 -mt-2">
+          Productos desactivados: no aparecen en el POS. &quot;Reactivar&quot; los devuelve con su stock y precios.
+        </p>
+      )}
+      {reactivarError && <p role="alert" className="text-xs text-red-500 -mt-2">{reactivarError.message}</p>}
       {soloMargenBajo && (
         <p className="text-xs text-gray-500 -mt-2">
           Margen = (precio − costo) ÷ precio, ambos con IVA (con oferta activa, el precio de oferta; a granel, por kilo).
@@ -496,7 +537,7 @@ export default function InventoryPage() {
         )}
         {!isLoading && !isError && productos.length === 0 && (
           <p className="text-sm text-gray-400 p-4 text-center">
-            {soloMargenBajo ? (umbralValido ? `Sin productos bajo ${umbral}% de margen` : "Escribe un margen entre 0 y 99,9") : soloDecimales ? "Sin productos con stock decimal" : soloAlertas ? "Sin productos en alerta" : soloVencimientos ? "Sin productos con vencimiento" : "Sin productos"}
+            {verDesactivados && !soloMargenBajo ? "Sin productos desactivados" : soloMargenBajo ? (umbralValido ? `Sin productos bajo ${umbral}% de margen` : "Escribe un margen entre 0 y 99,9") : soloDecimales ? "Sin productos con stock decimal" : soloAlertas ? "Sin productos en alerta" : soloVencimientos ? "Sin productos con vencimiento" : "Sin productos"}
           </p>
         )}
         {!isLoading && !isError && productos.length > 0 && (
@@ -513,7 +554,7 @@ export default function InventoryPage() {
                 <TableHead className="text-right">Mín.</TableHead>
                 <TableHead>Vencimiento</TableHead>
                 <TableHead>Estado</TableHead>
-                {isAdmin && <TableHead>Ajustar</TableHead>}
+                {isAdmin && !verDesactivados && <TableHead>Ajustar</TableHead>}
                 {isAdmin && <TableHead></TableHead>}
               </TableRow>
             </TableHeader>
@@ -598,7 +639,7 @@ export default function InventoryPage() {
                         conveniencia de UX — el control real es el servidor
                         (PATCH /api/inventario/[id] y POST .../conteo exigen
                         storeAdmin/systemAdmin). */}
-                    {isAdmin && (
+                    {isAdmin && !verDesactivados && (
                     <TableCell>
                       <div className="flex gap-1">
                         <button
@@ -612,14 +653,23 @@ export default function InventoryPage() {
                       </div>
                     </TableCell>
                     )}
-                    {isAdmin && (
+                    {isAdmin && verDesactivados && (
+                      <TableCell className="whitespace-nowrap">
+                        <button
+                          onClick={() => reactivarProducto(p.id)}
+                          disabled={reactivando}
+                          className="text-[11px] text-green-700 hover:underline px-1 disabled:opacity-50"
+                        >Reactivar</button>
+                      </TableCell>
+                    )}
+                    {isAdmin && !verDesactivados && (
                       <TableCell className="whitespace-nowrap">
                         <div className="flex gap-0.5 items-center">
                           <button onClick={() => abrirEditar(p)} className="text-[11px] text-blue-500 hover:underline px-1">Editar</button>
                           <button onClick={() => setHistorial(p)} className="text-[11px] text-gray-500 hover:underline px-1">Historial</button>
                           <button onClick={() => setConteoDe(p)} className="text-[11px] text-emerald-700 hover:underline px-1">Conteo</button>
                           <button onClick={() => setVerLotesDe({ id: p.id, nombre: p.nombre, dias_alerta_expira: p.dias_alerta_expira ?? 30, stock: p.stock, fecha_vencimiento: p.fecha_vencimiento })} className="text-[11px] text-purple-600 hover:underline px-1">Lotes</button>
-                          <button onClick={() => setConfirmDelete(p)} className="text-[11px] text-red-400 hover:underline px-1">Desact.</button>
+                          <button onClick={() => { resetEliminar(); setConfirmDelete(p); }} className="text-[11px] text-red-500 hover:underline px-1">Eliminar</button>
                           {p.saco_abierto_gramos != null && <DeshacerAperturaButton productoId={p.id} varios={(p.sacos_abiertos?.length ?? 0) > 1} />}
                         </div>
                       </TableCell>
@@ -865,18 +915,45 @@ export default function InventoryPage() {
         </ModalOverlay>
       )}
 
-      {/* Confirm desactivar */}
+      {/* Confirmar eliminar (solo admin; el servidor también lo exige) */}
       {confirmDelete && (
         <ModalOverlay open onClose={() => setConfirmDelete(null)}>
           <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-sm m-4">
-            <h3 className="text-base font-semibold text-gray-800 mb-2">¿Desactivar producto?</h3>
+            <h3 className="text-base font-semibold text-gray-800 mb-2">¿Está seguro?</h3>
             <p className="text-sm text-gray-500 mb-4">
-              <strong>{confirmDelete?.nombre}</strong> dejará de aparecer en el POS y el inventario. El historial de ventas se mantiene.
+              Esto borrará <strong>{confirmDelete.nombre}</strong> de la tienda, junto con sus fotos.
+              Si tiene ventas, stock u otro historial, no se borrará: solo se desactivará.
             </p>
+            {eliminarError && <p role="alert" className="text-xs text-red-500 mb-3">{eliminarError.message}</p>}
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setConfirmDelete(null)} className="flex-1">Cancelar</Button>
-              <Button variant="destructive" onClick={() => desactivarProducto(confirmDelete!.id)} className="flex-1">Desactivar</Button>
+              <Button variant="destructive" onClick={() => eliminarProducto(confirmDelete)} disabled={eliminando} className="flex-1">
+                {eliminando ? "Eliminando..." : "Eliminar"}
+              </Button>
             </div>
+          </div>
+        </ModalOverlay>
+      )}
+
+      {/* Resultado de eliminar */}
+      {avisoEliminar && (
+        <ModalOverlay open onClose={() => setAvisoEliminar(null)}>
+          <div className="bg-white rounded-lg shadow-xl p-6 w-full max-w-sm m-4">
+            {avisoEliminar.resultado === "eliminado" ? (
+              <>
+                <h3 className="text-base font-semibold text-gray-800 mb-2">Producto eliminado</h3>
+                <p className="text-sm text-gray-500 mb-4"><strong>{avisoEliminar.nombre}</strong> se borró de la tienda.</p>
+              </>
+            ) : (
+              <>
+                <h3 className="text-base font-semibold text-gray-800 mb-2">Producto desactivado</h3>
+                <p className="text-sm text-gray-500 mb-4">
+                  <strong>{avisoEliminar.nombre}</strong> tiene {avisoEliminar.motivos.join(", ")}, por lo que no se eliminará y solo se desactivará.
+                  Puedes reactivarlo desde &quot;Desactivados&quot;.
+                </p>
+              </>
+            )}
+            <Button onClick={() => setAvisoEliminar(null)} className="w-full">Entendido</Button>
           </div>
         </ModalOverlay>
       )}
