@@ -124,7 +124,8 @@ describe("H-03: DELETE /api/productos marca producto inactivo en hub", () => {
       data: { id: PRODUCTO_ID, nombre: "Royal Canin", marca: "Royal", precio: 15000, stock: 50 },
       error: null,
     });
-    mockFrom.mockReturnValue(chain());
+    // DELETE lee el producto con maybeSingle; con stock 50 solo se desactiva.
+    mockFrom.mockReturnValue(chain({ maybeSingle: mockSingle }));
   });
 
   it("H-03: eliminar producto llama syncProductsToHub con activo=false", async () => {

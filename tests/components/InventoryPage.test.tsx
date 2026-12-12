@@ -3,7 +3,7 @@
  * @jest-environment jsdom
  */
 import "@testing-library/jest-dom";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
@@ -111,6 +111,10 @@ function setupFetch(productos: Record<string, unknown>[] = [PRODUCTO]) {
     return Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response);
   });
 }
+
+// Botón "Eliminar" de la ventana de confirmación (la fila tiene otro igual).
+const confirmarEliminar = () =>
+  within(screen.getByText("¿Está seguro?").parentElement!).getByRole("button", { name: "Eliminar" });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
@@ -435,7 +439,7 @@ describe("InventoryPage — formulario de producto", () => {
     fireEvent.change(fileInput, { target: { files: [file] } });
 
     // Espera a que termine la subida (el slot pasa de "Seleccionar imagen" a mostrar "Eliminar")
-    await waitFor(() => expect(screen.getByText("Eliminar")).toBeInTheDocument());
+    await waitFor(() => expect(within(document.querySelector("form")!).getByText("Eliminar")).toBeInTheDocument());
 
     fireEvent.change(screen.getByPlaceholderText("Alimento Premium Perro 15kg"), {
       target: { value: "Alimento Premium" },
@@ -568,7 +572,7 @@ describe("InventoryPage — acciones responsivas", () => {
   });
 
   // C-35: admin ve los 4 botones de acción sin ml-1 (regresión layout responsivo)
-  it("C-35: admin ve Editar, Historial, Lotes y Desact. sin ml-1", async () => {
+  it("C-35: admin ve Editar, Historial, Lotes y Eliminar sin ml-1", async () => {
     mockAsAdmin();
     render(<InventoryPage />, { wrapper: makeWrapper() });
 
@@ -577,7 +581,7 @@ describe("InventoryPage — acciones responsivas", () => {
     const editar = screen.getByText("Editar");
     const historial = screen.getByText("Historial");
     const lotes = screen.getByText("Lotes");
-    const desact = screen.getByText("Desact.");
+    const desact = screen.getByText("Eliminar");
 
     expect(editar).toBeInTheDocument();
     expect(historial).toBeInTheDocument();
@@ -591,7 +595,7 @@ describe("InventoryPage — acciones responsivas", () => {
   });
 
   // C-36: worker NO ve botones de acción (no tiene columna de acciones)
-  it("C-36: worker no ve Editar/Historial/Lotes/Desact.", async () => {
+  it("C-36: worker no ve Editar/Historial/Lotes/Eliminar", async () => {
     mockAsWorker();
     render(<InventoryPage />, { wrapper: makeWrapper() });
 
@@ -600,7 +604,7 @@ describe("InventoryPage — acciones responsivas", () => {
     expect(screen.queryByText("Editar")).not.toBeInTheDocument();
     expect(screen.queryByText("Historial")).not.toBeInTheDocument();
     expect(screen.queryByText("Lotes")).not.toBeInTheDocument();
-    expect(screen.queryByText("Desact.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Eliminar")).not.toBeInTheDocument();
   });
 
   // C-37: Producto cell tiene clase truncate para evitar desbordar la tabla
@@ -796,14 +800,14 @@ describe("InventoryPage — ajuste de stock (Motivo)", () => {
 
     await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByText("Desact."));
-    await waitFor(() => expect(screen.getByText("¿Desactivar producto?")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Eliminar"));
+    await waitFor(() => expect(screen.getByText("¿Está seguro?")).toBeInTheDocument());
 
     (global.fetch as jest.Mock).mockImplementationOnce(() =>
-      Promise.resolve({ ok: true, json: () => Promise.resolve({}) } as Response)
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ resultado: "desactivado", motivos: ["3 ventas"] }) } as Response)
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Desactivar" }));
+    fireEvent.click(confirmarEliminar());
 
     await waitFor(() => {
       expect(spy).toHaveBeenCalledWith({ queryKey: ["inventario"] });
@@ -917,24 +921,26 @@ describe("InventoryPage — ajuste de stock (Motivo)", () => {
 
     await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
 
-    fireEvent.click(screen.getByText("Desact."));
-    await waitFor(() => expect(screen.getByText("¿Desactivar producto?")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Eliminar"));
+    await waitFor(() => expect(screen.getByText("¿Está seguro?")).toBeInTheDocument());
 
     // Mock para DELETE
     (global.fetch as jest.Mock).mockImplementationOnce(() =>
-      Promise.resolve({ ok: true, json: () => Promise.resolve({}) } as Response)
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ resultado: "eliminado", motivos: [] }) } as Response)
     );
     // Mock para refetch GET (devuelve array vacío — producto desactivado)
     (global.fetch as jest.Mock).mockImplementationOnce(() =>
       Promise.resolve({ ok: true, json: () => Promise.resolve([]) } as Response)
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Desactivar" }));
+    fireEvent.click(confirmarEliminar());
 
     await waitFor(() => {
       expect(screen.getByText("Sin productos")).toBeInTheDocument();
     });
-    expect(screen.queryByText("Alimento Premium")).not.toBeInTheDocument();
+    // Fuera de la tabla; el nombre solo sigue en el aviso "Producto eliminado".
+    expect(screen.queryAllByRole("cell").some((c) => c.textContent === "Alimento Premium")).toBe(false);
+    expect(screen.getByText("Producto eliminado")).toBeInTheDocument();
   });
 });
 
@@ -1355,5 +1361,93 @@ describe("InventoryPage — filtro de margen bajo", () => {
     render(<InventoryPage />, { wrapper: makeWrapper() });
     await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Margen bajo" })).not.toBeInTheDocument();
+  });
+});
+
+// IV-25 a IV-29 — "Eliminar" (antes "Desact."): confirma, el servidor borra o
+// solo desactiva y la UI lo explica; "Desactivados" lista y reactiva.
+describe("InventoryPage — eliminar y reactivar productos", () => {
+  function fetchCon(deleteResp: { ok: boolean; body: unknown }) {
+    (global.fetch as jest.Mock).mockImplementation((url: RequestInfo | URL, init?: RequestInit) => {
+      const u = url.toString();
+      if (u === "/api/productos/p1" && init?.method === "DELETE") {
+        return Promise.resolve({ ok: deleteResp.ok, json: () => Promise.resolve(deleteResp.body) } as Response);
+      }
+      if (u.includes("/api/inventario")) {
+        const lista = u.includes("inactivos=1") ? [{ ...PRODUCTO, id: "p9", nombre: "Producto Viejo" }] : [PRODUCTO];
+        return Promise.resolve({ ok: true, json: () => Promise.resolve(lista) } as Response);
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) } as Response);
+    });
+  }
+
+  async function abrirConfirmacion() {
+    mockAsAdmin();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Eliminar"));
+    expect(screen.getByText("¿Está seguro?")).toBeInTheDocument();
+    expect(screen.getByText(/borrará/)).toHaveTextContent("Esto borrará Alimento Premium de la tienda");
+  }
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it("IV-25: confirmar Eliminar llama DELETE /api/productos/[id] y avisa que se borró", async () => {
+    fetchCon({ ok: true, body: { resultado: "eliminado", motivos: [] } });
+    await abrirConfirmacion();
+    fireEvent.click(confirmarEliminar());
+    expect(await screen.findByText("Producto eliminado")).toBeInTheDocument();
+    expect((global.fetch as jest.Mock).mock.calls.some(([u, i]) => u === "/api/productos/p1" && i?.method === "DELETE")).toBe(true);
+  });
+
+  it("IV-26: si el servidor solo desactiva, el aviso dice por qué", async () => {
+    fetchCon({ ok: true, body: { resultado: "desactivado", motivos: ["5 unidades en stock", "3 ventas"] } });
+    await abrirConfirmacion();
+    fireEvent.click(confirmarEliminar());
+    expect(await screen.findByText("Producto desactivado")).toBeInTheDocument();
+    expect(screen.getByText(/no se eliminará/)).toHaveTextContent(
+      "Alimento Premium tiene 5 unidades en stock, 3 ventas, por lo que no se eliminará y solo se desactivará."
+    );
+  });
+
+  it("IV-27: Cancelar no llama a la API; un error de la API se muestra en la confirmación", async () => {
+    fetchCon({ ok: false, body: { error: "Forbidden" } });
+    await abrirConfirmacion();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByText("¿Está seguro?")).not.toBeInTheDocument();
+    expect((global.fetch as jest.Mock).mock.calls.some(([, i]) => i?.method === "DELETE")).toBe(false);
+
+    fireEvent.click(screen.getByText("Eliminar"));
+    fireEvent.click(confirmarEliminar());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Forbidden");
+    expect(screen.getByText("¿Está seguro?")).toBeInTheDocument();
+  });
+
+  it("IV-28: 'Desactivados' lista los inactivos y 'Reactivar' manda PATCH { activo: true }", async () => {
+    fetchCon({ ok: true, body: {} });
+    mockAsAdmin();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Desactivados" }));
+    expect(await screen.findByText("Producto Viejo")).toBeInTheDocument();
+    expect(screen.queryByText("Editar")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reactivar" }));
+    await waitFor(() => {
+      const call = (global.fetch as jest.Mock).mock.calls.find(([u, i]) => u === "/api/productos/p9" && i?.method === "PATCH");
+      expect(call).toBeDefined();
+      expect(JSON.parse(call[1].body)).toEqual({ activo: true });
+    });
+  });
+
+  // Gate de UX: DELETE y PATCH { activo } exigen admin en el servidor (I-864, I-873).
+  it("IV-29: storeWorker no ve 'Eliminar' ni 'Desactivados' (gate de UX)", async () => {
+    setupFetch();
+    mockAsWorker();
+    render(<InventoryPage />, { wrapper: makeWrapper() });
+    await waitFor(() => expect(screen.getByText("Alimento Premium")).toBeInTheDocument());
+    expect(screen.queryByText("Eliminar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Desactivados" })).not.toBeInTheDocument();
   });
 });

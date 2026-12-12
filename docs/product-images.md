@@ -276,6 +276,10 @@ rechazado (fail-safe, no fail-open).
   del soft delete), así que las fotos deben sobrevivir mientras el producto
   pueda reactivarse. Documentar esta decisión explícitamente en el código
   para que no se "corrija" por error más adelante.
+  **Actualizado 2026-12-11 ("Eliminar"):** si el producto no tiene stock ni
+  historial, DELETE lo borra de verdad y entonces sí borra sus fotos en R2
+  (esperando el borrado antes de responder; I-866, I-870). Si tiene
+  historial, solo lo desactiva y las fotos se conservan (I-516).
 - **`GET /api/productos/route.ts`** (línea 21) y **`GET /api/inventario/route.ts`**
   (línea 23): agregar `imagen_url, imagen_url_2` a la lista de columnas
   seleccionadas — sin esto, el listado y el modal de edición no van a poder
@@ -341,8 +345,9 @@ externos, no auditados en este análisis) van a consumir una segunda foto —
   persisten; una URL que no empieza con `R2_PUBLIC_URL` es rechazada por Zod
   (400); reemplazar una imagen existente dispara el borrado de la anterior
   (mock del cliente R2, verificar que se llama con la key correcta).
-- `DELETE /api/productos/[id]` (soft delete): verificar que **no** se llama
-  al cliente R2 — es una invariante de este diseño, no solo un detalle.
+- `DELETE /api/productos/[id]` cuando solo desactiva: verificar que **no** se
+  llama al cliente R2 — es una invariante de este diseño, no solo un detalle.
+  Cuando borra de verdad, sí borra las dos fotos.
 
 **Frontend (`ProductoImagenesField` y el formulario que lo integra):**
 

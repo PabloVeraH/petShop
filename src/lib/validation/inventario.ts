@@ -79,6 +79,8 @@ export const ProductoUpdateSchema = z.object({
   precio_venta_kg: z.number().positive("El precio por kg debe ser mayor a 0").nullable().optional(),
   imagen_url: imagenUrlField,
   imagen_url_2: imagenUrlField,
+  // Solo reactivar: desactivar/borrar pasa por DELETE, que revisa el historial.
+  activo: z.literal(true).optional(),
 }).refine(
   (data) => !(data.precio_venta_kg && !data.peso_gramos),
   { message: "El peso por unidad (gramos) es obligatorio para productos granel", path: ["peso_gramos"] }
