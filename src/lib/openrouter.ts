@@ -237,7 +237,8 @@ ${JSON.stringify(contexto.historial_reciente)}
 Catálogo disponible (usa nombres EXACTOS de esta lista):
 ${JSON.stringify(catalogoResumido)}
 
-Devuelve ÚNICAMENTE un array JSON de 1 a 3 elementos. Sin texto adicional ni markdown.
+Devuelve ÚNICAMENTE un objeto JSON con la clave "recomendaciones" que contiene un array de 1 a 3 elementos. Sin texto adicional ni markdown.
+Ejemplo de estructura: {"recomendaciones": [...]}
 Formato exacto de cada elemento:
 { "nombre_producto": "nombre exacto del catálogo", "razon": "una oración", "urgencia": "alta"|"media"|"baja" }`;
 
@@ -291,12 +292,18 @@ Formato exacto de cada elemento:
       throw new Error("El modelo devolvió una respuesta no parseable");
     }
 
-    let arr: unknown[] = parsedData;
-    if (!Array.isArray(parsedData)) {
-      const keys = Object.keys(parsedData);
-      const arrayKey = keys.find((k) => Array.isArray(parsedData[k]));
+    // json_object obliga a un objeto en la raíz: lo normal es {"recomendaciones": [...]},
+    // pero hay modelos que devuelven una sola recomendación como objeto raíz.
+    let arr: unknown[];
+    if (Array.isArray(parsedData)) {
+      arr = parsedData;
+    } else if (parsedData !== null && typeof parsedData === "object") {
+      const arrayKey = Object.keys(parsedData).find((k) => Array.isArray(parsedData[k]));
       if (arrayKey) arr = parsedData[arrayKey];
+      else if ("nombre_producto" in parsedData) arr = [parsedData];
       else throw new Error("El modelo devolvió una estructura de respuesta inválida");
+    } else {
+      throw new Error("El modelo devolvió una estructura de respuesta inválida");
     }
 
     const validas: RecomendacionPOS[] = [];

@@ -1048,7 +1048,7 @@ tienen `fecha_vencimiento` persistida (I-AI-17).
 | U-OR-06 | Entrada con urgencia inválida se descarta, válidas se conservan | lib/openrouter | unit |
 | U-OR-07 | Timeout 20s en fetch a OpenRouter → error "no respondió a tiempo" | lib/openrouter | unit |
 
-## OpenRouter — recomendarProductosEnPOS (U-REC-01 a U-REC-07)
+## OpenRouter — recomendarProductosEnPOS (U-REC-01 a U-REC-11)
 
 | ID | Requisito | Lib | Tipo |
 |----|-----------|-----|------|
@@ -1059,6 +1059,10 @@ tienen `fecha_vencimiento` persistida (I-AI-17).
 | U-REC-05 | Bloques markdown ```json se limpian | lib/openrouter | unit |
 | U-REC-06 | Limita a 3 recomendaciones aunque LLM devuelva más | lib/openrouter | unit |
 | U-REC-07 | Timeout 20s en fetch a OpenRouter → error "no respondió a tiempo" | lib/openrouter | unit |
+| U-REC-08 | El prompt pide {"recomendaciones": [...]} (coherente con response_format json_object), no un array suelto | lib/openrouter | unit |
+| U-REC-09 | Acepta la respuesta {recomendaciones: [...]} | lib/openrouter | unit |
+| U-REC-10 | REGRESIÓN: una sola recomendación devuelta como objeto raíz se acepta (antes "estructura de respuesta inválida") | lib/openrouter | unit |
+| U-REC-11 | Objeto sin array ni recomendación, `null` o primitivo → "estructura de respuesta inválida" (no TypeError) | lib/openrouter | unit |
 
 ## OptimizadorVencimientosTab (C-OPT-01 a C-OPT-15)
 

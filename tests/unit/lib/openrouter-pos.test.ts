@@ -112,6 +112,55 @@ describe("recomendarProductosEnPOS", () => {
     jest.useRealTimers();
   });
 
+  // U-REC-08: response_format json_object obliga a un objeto en la raíz; el
+  // prompt debe pedir ese objeto, no un array (mismo defecto que vencimientos, 43b096a)
+  it("U-REC-08: el prompt pide un objeto con la clave recomendaciones, no un array suelto", async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: VALID_LLM_RESPONSE } }] }),
+    });
+    await recomendarProductosEnPOS("sk-test", "model", CONTEXTO_BASE, CATALOGO);
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.response_format).toEqual({ type: "json_object" });
+    const prompt = body.messages.map((m: { content: string }) => m.content).join("\n");
+    expect(prompt).toContain('{"recomendaciones": [');
+    expect(prompt).not.toMatch(/ÚNICAMENTE un array JSON/);
+  });
+
+  it("U-REC-09: acepta el objeto {recomendaciones: [...]}", async () => {
+    const wrapped = JSON.stringify({ recomendaciones: JSON.parse(VALID_LLM_RESPONSE) });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: wrapped } }] }),
+    });
+    const result = await recomendarProductosEnPOS("sk-test", "model", CONTEXTO_BASE, CATALOGO);
+    expect(result).toHaveLength(2);
+  });
+
+  // Regresión: en modo json_object algunos modelos (p. ej. deepseek) devuelven
+  // UNA sola recomendación como objeto raíz → antes "estructura de respuesta inválida"
+  it("U-REC-10: acepta una sola recomendación devuelta como objeto raíz", async () => {
+    const single = JSON.stringify({ nombre_producto: "Snack Dental CET", razon: "Higiene dental", urgencia: "media" });
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: single } }] }),
+    });
+    const result = await recomendarProductosEnPOS("sk-test", "model", CONTEXTO_BASE, CATALOGO);
+    expect(result).toEqual([{ nombre_producto: "Snack Dental CET", razon: "Higiene dental", urgencia: "media" }]);
+  });
+
+  it("U-REC-11: un objeto sin recomendaciones ni array sigue siendo estructura inválida", async () => {
+    for (const content of ['{"hola": "mundo"}', "null", "42"]) {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({ choices: [{ message: { content } }] }),
+      });
+      await expect(
+        recomendarProductosEnPOS("sk-test", "model", CONTEXTO_BASE, CATALOGO)
+      ).rejects.toThrow(/estructura de respuesta inválida/);
+    }
+  });
+
   // Test adicional: límite de 3 recomendaciones
   it("U-REC-06: limita a 3 recomendaciones aunque el LLM devuelva más", async () => {
     const manyResponse = JSON.stringify([
