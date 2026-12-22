@@ -2766,6 +2766,10 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | DV-23 | Devolución de venta con cliente: no pide cliente ni envía clienteId | DevolucionModal | component |
 | DV-24 | Devolución de venta sin cliente: Confirmar bloqueado hasta buscar el cliente por RUT; el POST lleva su id | DevolucionModal | component |
 | DV-25 | Devolución: RUT sin cliente registrado → mensaje y sigue bloqueado | DevolucionModal | component |
+| DV-26 | Devolución: RUT sin puntos se autoformatea y la búsqueda usa /api/clientes?rut=<formateado> | DevolucionModal | component |
+| DV-27 | Devolución: registrar cliente en línea (POST /api/clientes) lo deja como dueño de la NC | DevolucionModal | component |
+| DV-28 | Devolución: error del alta de cliente visible y sin dueño fijado | DevolucionModal | component |
+| DV-29 | Devolución: cancelar el alta vuelve al buscador | DevolucionModal | component |
 | PMX-SQL-18…22 | Dueño de la NC: otro cliente o venta sin cliente → PV008; NC sin dueño → PV008; crear NC exige cliente (PV009) y suma el saldo al dueño; anular devuelve el crédito al dueño (venta que la usó y venta de origen) | migración 093 | sql |
 | I-838 | POST /api/ventas: las notas internas se guardan recortadas, filtrando por venta y tienda; vacías o en blanco no escriben (antes se perdían: la columna no existía) | POST /api/ventas | integration |
 | I-839 | POST /api/ventas: si guardar las notas falla, la venta responde 200 y el error queda en el log (antes se ignoraba) | POST /api/ventas | integration |

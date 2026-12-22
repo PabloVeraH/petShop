@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ModalOverlay } from "@/components/ui/modal-overlay";
 import { montoDevolucionGranel } from "@/lib/granel";
+import { autoFormatRUT } from "@/lib/rut";
+import { validateRUT } from "@/lib/validation";
+import { getClienteByRUT } from "@/app/(app)/pos/api";
+import { ClienteCreateForm } from "@/app/(app)/customers/components/ModalClienteCreate";
 
 interface DevolucionItem {
   id: string;
@@ -55,28 +59,18 @@ export function DevolucionModal({
   // Dueño de la NC (migración 093): toda NC es de un cliente y solo él la usa.
   // Si la venta no tenía cliente, el cajero lo busca por RUT aquí.
   const [rutDueno, setRutDueno] = useState("");
-  const [dueno, setDueno] = useState<{ id: string; nombre: string } | null>(null);
-  const [buscandoDueno, setBuscandoDueno] = useState(false);
-  const [errorDueno, setErrorDueno] = useState("");
+  const [creado, setCreado] = useState<{ id: string; nombre: string } | null>(null);
+  const [registrando, setRegistrando] = useState(false);
+  const rutValido = validateRUT(rutDueno);
+  // Misma búsqueda y query key que el POS (ModalCliente).
+  const { data: encontrado, isLoading: buscandoDueno, error: errorBusqueda } = useQuery({
+    queryKey: ["cliente", rutDueno],
+    queryFn: () => getClienteByRUT(rutDueno),
+    enabled: !clienteId && rutValido,
+    retry: false,
+  });
+  const dueno = creado ?? (rutValido && encontrado ? { id: encontrado.id, nombre: encontrado.nombre } : null);
   const clienteNc = clienteId ?? dueno?.id ?? null;
-
-  async function buscarDueno() {
-    if (!rutDueno.trim()) return;
-    setBuscandoDueno(true);
-    setErrorDueno("");
-    setDueno(null);
-    try {
-      const res = await fetch(`/api/clientes?rut=${encodeURIComponent(rutDueno.trim())}`);
-      const data = await res.json().catch(() => null);
-      if (!res.ok) { setErrorDueno(data?.error ?? "No se pudo buscar el cliente"); return; }
-      if (!data) { setErrorDueno("No hay un cliente con ese RUT: regístrelo primero"); return; }
-      setDueno({ id: data.id, nombre: data.nombre });
-    } catch {
-      setErrorDueno("No se pudo buscar el cliente");
-    } finally {
-      setBuscandoDueno(false);
-    }
-  }
 
   const { mutate: crearNC, isPending } = useMutation({
     mutationFn: async () => {
@@ -149,8 +143,8 @@ export function DevolucionModal({
     setNumeroNc("");
     setErrorMsg("");
     setRutDueno("");
-    setDueno(null);
-    setErrorDueno("");
+    setCreado(null);
+    setRegistrando(false);
     onClose();
   };
 
@@ -407,28 +401,46 @@ export function DevolucionModal({
                   {dueno ? (
                     <p className="text-sm">
                       <span className="font-medium">{dueno.nombre}</span>{" "}
-                      <button type="button" className="text-xs text-blue-700 underline" onClick={() => setDueno(null)}>
+                      <button type="button" className="text-xs text-blue-700 underline" onClick={() => { setCreado(null); setRutDueno(""); }}>
                         Cambiar
                       </button>
                     </p>
+                  ) : registrando ? (
+                    <ClienteCreateForm
+                      rutInicial={rutDueno}
+                      onCancel={() => setRegistrando(false)}
+                      onCreated={(c) => {
+                        setCreado({ id: c.id, nombre: c.nombre });
+                        setRegistrando(false);
+                        queryClient.invalidateQueries({ queryKey: ["cliente", rutDueno] });
+                        queryClient.invalidateQueries({ queryKey: ["clientes"] });
+                      }}
+                    />
                   ) : (
-                    <div className="flex gap-2">
+                    <>
                       <input
                         id="rut-dueno"
                         type="text"
                         placeholder="RUT del cliente"
                         value={rutDueno}
-                        onChange={(e) => { setRutDueno(e.target.value); setErrorDueno(""); }}
-                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); buscarDueno(); } }}
-                        className="flex-1 rounded-md border border-input px-3 py-2 text-sm"
+                        onChange={(e) => setRutDueno(autoFormatRUT(e.target.value))}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+                        className="w-full rounded-md border border-input px-3 py-2 text-sm"
                         disabled={isPending}
                       />
-                      <Button type="button" variant="outline" onClick={buscarDueno} disabled={buscandoDueno || !rutDueno.trim()}>
-                        {buscandoDueno ? "..." : "Buscar"}
-                      </Button>
-                    </div>
+                      {rutDueno.includes("-") && !rutValido && <p className="text-xs text-red-500">RUT inválido</p>}
+                      {buscandoDueno && <p className="text-xs text-gray-400">Buscando...</p>}
+                      {rutValido && !buscandoDueno && !errorBusqueda && encontrado === null && (
+                        <div className="space-y-1">
+                          <p className="text-xs text-yellow-700">No hay un cliente con ese RUT.</p>
+                          <Button type="button" variant="outline" size="sm" onClick={() => setRegistrando(true)}>
+                            Registrar cliente
+                          </Button>
+                        </div>
+                      )}
+                    </>
                   )}
-                  {errorDueno && <p className="text-xs text-red-600">{errorDueno}</p>}
+                  {errorBusqueda && <p role="alert" className="text-xs text-red-600">{errorBusqueda.message || "No se pudo buscar el cliente"}</p>}
                 </div>
               )}
 

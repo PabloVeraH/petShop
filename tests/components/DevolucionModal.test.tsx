@@ -21,10 +21,11 @@ jest.mock("@/components/ui/button", () => ({
 
 jest.mock("@/components/ui/input", () => ({
   Input: ({
-    value, onChange, onClick, onKeyDown, min, max, type, className,
+    value, onChange, onClick, onKeyDown, min, max, type, className, placeholder,
   }: React.InputHTMLAttributes<HTMLInputElement>) => (
     <input
       type={type}
+      placeholder={placeholder}
       value={value}
       onChange={onChange}
       onClick={onClick}
@@ -541,20 +542,24 @@ describe("DevolucionModal — cliente de la NC (DV-23 a DV-25)", () => {
     expect(bodyPost()).not.toHaveProperty("clienteId");
   });
 
-  it("DV-24: venta sin cliente → Confirmar bloqueado hasta buscar el cliente por RUT; el POST lleva su id", async () => {
+  const RUT_FMT = "11.111.111-1";
+  const escribirRut = (v: string) =>
+    fireEvent.change(screen.getByPlaceholderText("RUT del cliente"), { target: { value: v } });
+  const llamadasClientes = () =>
+    (global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).startsWith("/api/clientes"));
+
+  it("DV-24: venta sin cliente → Confirmar bloqueado hasta encontrar el cliente por RUT; el POST lleva su id", async () => {
     (global.fetch as jest.Mock).mockImplementation((url: string) =>
       Promise.resolve(url.startsWith("/api/clientes")
-        ? { ok: true, json: async () => ({ id: "cli-9", nombre: "Ana Pérez", rut: "11.111.111-1" }) }
+        ? { ok: true, json: async () => ({ id: "cli-9", nombre: "Ana Pérez", rut: RUT_FMT }) }
         : OK_NC));
     setup({ clienteId: null });
     selectItemAndAdvance();
     expect(screen.getByTestId("dueno-nc")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Confirmar devolución/i })).toBeDisabled();
 
-    fireEvent.change(screen.getByPlaceholderText("RUT del cliente"), { target: { value: "11.111.111-1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    escribirRut(RUT_FMT); // la búsqueda se dispara sola (sin botón Buscar)
     expect(await screen.findByText("Ana Pérez")).toBeInTheDocument();
-    expect((global.fetch as jest.Mock)).toHaveBeenCalledWith("/api/clientes?rut=11.111.111-1");
 
     fireEvent.click(screen.getByRole("button", { name: /Confirmar devolución/i }));
     await waitFor(() => expect(bodyPost()).toEqual(expect.objectContaining({ clienteId: "cli-9" })));
@@ -565,9 +570,81 @@ describe("DevolucionModal — cliente de la NC (DV-23 a DV-25)", () => {
       Promise.resolve(url.startsWith("/api/clientes") ? { ok: true, json: async () => null } : OK_NC));
     setup({ clienteId: null });
     selectItemAndAdvance();
-    fireEvent.change(screen.getByPlaceholderText("RUT del cliente"), { target: { value: "22.222.222-2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    escribirRut("22.222.222-2");
     expect(await screen.findByText(/No hay un cliente con ese RUT/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Registrar cliente/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Confirmar devolución/i })).toBeDisabled();
+  });
+
+  it("DV-26: RUT sin puntos se autoformatea y la búsqueda usa /api/clientes?rut=<formateado>", async () => {
+    (global.fetch as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith("/api/clientes") ? { ok: true, json: async () => null } : OK_NC));
+    setup({ clienteId: null });
+    selectItemAndAdvance();
+    escribirRut("111111111");
+    expect(screen.getByPlaceholderText("RUT del cliente")).toHaveValue(RUT_FMT);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith("/api/clientes?rut=11.111.111-1", undefined));
+  });
+
+  it("DV-27: registrar en línea → POST /api/clientes con rut y nombre; el cliente nuevo es el dueño de la NC", async () => {
+    (global.fetch as jest.Mock).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === "/api/clientes" && init?.method === "POST")
+        return Promise.resolve({ ok: true, json: async () => ({ id: "cli-nuevo", nombre: "Luis Soto", rut: RUT_FMT }) });
+      return Promise.resolve(url.startsWith("/api/clientes") ? { ok: true, json: async () => null } : OK_NC);
+    });
+    setup({ clienteId: null });
+    selectItemAndAdvance();
+    escribirRut(RUT_FMT);
+    fireEvent.click(await screen.findByRole("button", { name: /Registrar cliente/i }));
+
+    // Formulario en línea con el RUT ya escrito; inputs: RUT, Nombre, Email, Teléfono
+    const inputs = screen.getAllByRole("textbox");
+    expect(screen.getByDisplayValue(RUT_FMT)).toBeInTheDocument();
+    fireEvent.change(inputs[1], { target: { value: "Luis Soto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+    expect(await screen.findByText("Luis Soto")).toBeInTheDocument();
+    const post = (global.fetch as jest.Mock).mock.calls.find(([u, i]) => u === "/api/clientes" && i?.method === "POST");
+    expect(post[1].headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(post[1].body)).toEqual(expect.objectContaining({ rut: RUT_FMT, nombre: "Luis Soto" }));
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["cliente", RUT_FMT] });
+    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["clientes"] });
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar devolución/i }));
+    await waitFor(() => expect(bodyPost()).toEqual(expect.objectContaining({ clienteId: "cli-nuevo" })));
+  });
+
+  it("DV-28: error del alta se ve en pantalla y no se fija dueño", async () => {
+    (global.fetch as jest.Mock).mockImplementation((url: string, init?: { method?: string }) => {
+      if (url === "/api/clientes" && init?.method === "POST")
+        return Promise.resolve({ ok: false, json: async () => ({ error: "RUT ya registrado" }) });
+      return Promise.resolve(url.startsWith("/api/clientes") ? { ok: true, json: async () => null } : OK_NC);
+    });
+    setup({ clienteId: null });
+    selectItemAndAdvance();
+    escribirRut(RUT_FMT);
+    fireEvent.click(await screen.findByRole("button", { name: /Registrar cliente/i }));
+    const inputs = screen.getAllByRole("textbox");
+    fireEvent.change(inputs[1], { target: { value: "Luis Soto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("RUT ya registrado");
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeInTheDocument(); // sigue en el formulario
+    expect(bodyPost()).toBeUndefined();
+  });
+
+  it("DV-29: cancelar el alta vuelve al buscador y la NC sigue bloqueada", async () => {
+    (global.fetch as jest.Mock).mockImplementation((url: string) =>
+      Promise.resolve(url.startsWith("/api/clientes") ? { ok: true, json: async () => null } : OK_NC));
+    setup({ clienteId: null });
+    selectItemAndAdvance();
+    escribirRut(RUT_FMT);
+    fireEvent.click(await screen.findByRole("button", { name: /Registrar cliente/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancelar" }).pop()!);
+
+    expect(screen.getByPlaceholderText("RUT del cliente")).toHaveValue(RUT_FMT);
+    expect(screen.queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirmar devolución/i })).toBeDisabled();
+    expect(llamadasClientes().some(([, i]) => i?.method === "POST")).toBe(false);
   });
 });
