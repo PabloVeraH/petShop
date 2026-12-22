@@ -1048,7 +1048,7 @@ tienen `fecha_vencimiento` persistida (I-AI-17).
 | U-OR-06 | Entrada con urgencia inválida se descarta, válidas se conservan | lib/openrouter | unit |
 | U-OR-07 | Timeout 20s en fetch a OpenRouter → error "no respondió a tiempo" | lib/openrouter | unit |
 
-## OpenRouter — recomendarProductosEnPOS (U-REC-01 a U-REC-07)
+## OpenRouter — recomendarProductosEnPOS (U-REC-01 a U-REC-11)
 
 | ID | Requisito | Lib | Tipo |
 |----|-----------|-----|------|
@@ -1059,6 +1059,10 @@ tienen `fecha_vencimiento` persistida (I-AI-17).
 | U-REC-05 | Bloques markdown ```json se limpian | lib/openrouter | unit |
 | U-REC-06 | Limita a 3 recomendaciones aunque LLM devuelva más | lib/openrouter | unit |
 | U-REC-07 | Timeout 20s en fetch a OpenRouter → error "no respondió a tiempo" | lib/openrouter | unit |
+| U-REC-08 | El prompt pide {"recomendaciones": [...]} (coherente con response_format json_object), no un array suelto | lib/openrouter | unit |
+| U-REC-09 | Acepta la respuesta {recomendaciones: [...]} | lib/openrouter | unit |
+| U-REC-10 | REGRESIÓN: una sola recomendación devuelta como objeto raíz se acepta (antes "estructura de respuesta inválida") | lib/openrouter | unit |
+| U-REC-11 | Objeto sin array ni recomendación, `null` o primitivo → "estructura de respuesta inválida" (no TypeError) | lib/openrouter | unit |
 
 ## OptimizadorVencimientosTab (C-OPT-01 a C-OPT-15)
 
@@ -2762,6 +2766,10 @@ corregido con `hasOwnProperty` (U-195, U-196 fallan sin el fix).
 | DV-23 | Devolución de venta con cliente: no pide cliente ni envía clienteId | DevolucionModal | component |
 | DV-24 | Devolución de venta sin cliente: Confirmar bloqueado hasta buscar el cliente por RUT; el POST lleva su id | DevolucionModal | component |
 | DV-25 | Devolución: RUT sin cliente registrado → mensaje y sigue bloqueado | DevolucionModal | component |
+| DV-26 | Devolución: RUT sin puntos se autoformatea y la búsqueda usa /api/clientes?rut=<formateado> | DevolucionModal | component |
+| DV-27 | Devolución: registrar cliente en línea (POST /api/clientes) lo deja como dueño de la NC | DevolucionModal | component |
+| DV-28 | Devolución: error del alta de cliente visible y sin dueño fijado | DevolucionModal | component |
+| DV-29 | Devolución: cancelar el alta vuelve al buscador | DevolucionModal | component |
 | PMX-SQL-18…22 | Dueño de la NC: otro cliente o venta sin cliente → PV008; NC sin dueño → PV008; crear NC exige cliente (PV009) y suma el saldo al dueño; anular devuelve el crédito al dueño (venta que la usó y venta de origen) | migración 093 | sql |
 | I-838 | POST /api/ventas: las notas internas se guardan recortadas, filtrando por venta y tienda; vacías o en blanco no escriben (antes se perdían: la columna no existía) | POST /api/ventas | integration |
 | I-839 | POST /api/ventas: si guardar las notas falla, la venta responde 200 y el error queda en el log (antes se ignoraba) | POST /api/ventas | integration |
